@@ -2,6 +2,7 @@
 import Booking from "../models/Booking.js";
 import Notification from "../models/Notification.js";
 import mongoose from "mongoose";
+import sendBookingConfirmation from "../services/emailService.js";
 
 const isValidEmail = (email) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -163,7 +164,7 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
-    // Validate journey date (YYYY-MM-DD)
+    // Validate journey date
     if (
       typeof journeyDate !== "string" ||
       !/^\d{4}-\d{2}-\d{2}$/.test(journeyDate)
@@ -220,7 +221,9 @@ export const createBooking = async (req, res, next) => {
       bookingStatus: "Demo Confirmed"
     });
 
-    // Create booking notification in MongoDB
+    console.log("Booking saved:", booking._id);
+
+    // Create notification in MongoDB
     try {
       await Notification.create({
         userEmail: booking.userEmail,
@@ -239,10 +242,31 @@ export const createBooking = async (req, res, next) => {
       );
     }
 
-    // Send response to frontend
+    // Send confirmation email using Resend
+    // Email failure must not cancel the saved booking
+    let emailSent = false;
+
+    try {
+      await sendBookingConfirmation(booking);
+      emailSent = true;
+
+      console.log("Booking confirmation email sent:", booking.userEmail);
+    } catch (emailError) {
+      console.error(
+        "Booking email failed:",
+        emailError.message
+      );
+    }
+
+    // Return booking response
     return res.status(201).json({
       success: true,
-      message: "Demo booking saved successfully.",
+      message: emailSent
+        ? "Demo booking saved successfully. Confirmation email sent."
+        : "Demo booking saved successfully. Email could not be sent.",
+
+      emailSent,
+
       booking: {
         bookingId: booking._id,
         pnr: booking.pnr,

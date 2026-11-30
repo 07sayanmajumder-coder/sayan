@@ -1,5 +1,5 @@
 
-import nodemailer from "nodemailer";
+import { Resend } from "resend";
 
 const escapeHTML = (value) =>
   String(value ?? "").replace(/[&<>"']/g, (char) => ({
@@ -11,34 +11,30 @@ const escapeHTML = (value) =>
   })[char]);
 
 const sendBookingConfirmation = async (booking) => {
-  const emailUser = process.env.EMAIL_USER;
-  const emailPass = process.env.EMAIL_PASS;
+  const apiKey = process.env.RESEND_API_KEY;
+  const fromEmail = process.env.RESEND_FROM_EMAIL;
 
-  if (!emailUser || !emailPass) {
-    throw new Error(
-      "Gmail configuration missing. Check EMAIL_USER and EMAIL_PASS in backend/.env."
-    );
+  if (!apiKey) {
+    throw new Error("RESEND_API_KEY is missing.");
   }
 
-  const transporter = nodemailer.createTransport({
-    service: "gmail",
-    auth: {
-      user: emailUser,
-      pass: emailPass
-    }
+  if (!fromEmail) {
+    throw new Error("RESEND_FROM_EMAIL is missing.");
+  }
+
+  const resend = new Resend(apiKey);
+
+  const bookingReference =
+    booking.pnr || booking._id?.toString() || "Not available";
+
+  const journeyDate = new Date(
+    booking.journeyDate
+  ).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC"
   });
-
-  const bookingReference = booking.pnr || booking._id?.toString() || "Not available";
-
-  const journeyDate = new Date(booking.journeyDate).toLocaleDateString(
-    "en-IN",
-    {
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-      timeZone: "UTC"
-    }
-  );
 
   const details = `
 Booking Reference: ${bookingReference}
@@ -54,8 +50,8 @@ Status: Demo Confirmed
 `;
 
   const mailOptions = {
-    from: `"Where Is My Train" <${emailUser}>`,
-    to: booking.userEmail,
+    from: fromEmail,
+    to: [booking.userEmail],
     subject: `Booking Confirmation - ${bookingReference}`,
 
     text: `
@@ -113,15 +109,18 @@ Thank you for using Where Is My Train!
   };
 
   try {
-    const info = await transporter.sendMail(mailOptions);
+    const { data, error } = await resend.emails.send(mailOptions);
 
-    console.log("Booking confirmation email sent.");
-    console.log("Recipient:", booking.userEmail);
-    console.log("Message ID:", info.messageId);
+    if (error) {
+      throw new Error(error.message || "Resend email delivery failed.");
+    }
 
-    return info;
+    console.log("Booking confirmation accepted by Resend.");
+    console.log("Message ID:", data?.id);
+
+    return data;
   } catch (error) {
-    console.error("Gmail sending failed:", error.message);
+    console.error("Email sending failed:", error.message);
     throw error;
   }
 };
