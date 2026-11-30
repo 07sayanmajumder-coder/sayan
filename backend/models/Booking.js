@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import crypto from "crypto";
 
@@ -46,6 +47,12 @@ const bookingSchema = new mongoose.Schema(
       required: true,
       lowercase: true,
       trim: true
+    },
+
+    phoneNumber: {
+      type: String,
+      required: true,
+      match: /^[6-9]\d{9}$/
     },
 
     trainNumber: {
@@ -111,16 +118,6 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       enum: ["Demo Confirmed", "Cancelled"],
       default: "Demo Confirmed"
-    },
-
-    emailSent: {
-      type: Boolean,
-      default: false
-    },
-
-    emailError: {
-      type: String,
-      default: null
     }
   },
   {

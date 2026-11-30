@@ -17,8 +17,10 @@ const STEPS = [
   'Booking Processed'
 ];
 
+// Get today's local date in YYYY-MM-DD format.
 const getToday = () => {
   const now = new Date();
+
   const localDate = new Date(
     now.getTime() - now.getTimezoneOffset() * 60000
   );
@@ -26,7 +28,7 @@ const getToday = () => {
   return localDate.toISOString().slice(0, 10);
 };
 
-// Supports the field names in trains.json and common API formats.
+// Format train information from different API formats.
 function formatTrain(item) {
   return {
     number: String(
@@ -62,10 +64,10 @@ function formatTrain(item) {
   };
 }
 
+// Extract schedule information.
 function getScheduleData(response) {
   let data = response?.data || response;
 
-  // Handle an additional nested data object.
   if (data?.data) {
     data = data.data;
   }
@@ -77,6 +79,7 @@ export default function BookTicket() {
   const navigate = useNavigate();
   const { user } = useAuth();
 
+  // Train states
   const [trains, setTrains] = useState([]);
   const [loadingTrains, setLoadingTrains] = useState(true);
   const [trainError, setTrainError] = useState('');
@@ -84,6 +87,7 @@ export default function BookTicket() {
   const [trainNumber, setTrainNumber] = useState('');
   const [journeyDate, setJourneyDate] = useState(getToday());
 
+  // Route states
   const [route, setRoute] = useState({
     from: '',
     to: ''
@@ -91,16 +95,32 @@ export default function BookTicket() {
 
   const [loadingRoute, setLoadingRoute] = useState(false);
 
+  // Passenger states
   const [passenger, setPassenger] = useState({
     name: '',
     age: '',
     gender: '',
+    phoneNumber: '',
     seatClass: 'Sleeper'
   });
 
+  // Booking workflow states
   const [step, setStep] = useState(-1);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+
+  // Selected train
+  const train = trains.find(
+    (item) => item.number === trainNumber
+  );
+
+  // Update passenger fields.
+  function updatePassenger(field, value) {
+    setPassenger((previous) => ({
+      ...previous,
+      [field]: value
+    }));
+  }
 
   // Load train catalog.
   useEffect(() => {
@@ -160,11 +180,7 @@ export default function BookTicket() {
     };
   }, []);
 
-  const train = trains.find(
-    (item) => item.number === trainNumber
-  );
-
-  // Load the selected train's schedule.
+  // Load selected train route.
   useEffect(() => {
     if (!trainNumber || !train) {
       setRoute({ from: '', to: '' });
@@ -177,7 +193,7 @@ export default function BookTicket() {
     async function fetchRoute() {
       setLoadingRoute(true);
 
-      // Use the catalog route immediately as a fallback.
+      // Initially use the train catalog route.
       setRoute({
         from: train.from || '',
         to: train.to || ''
@@ -221,9 +237,6 @@ export default function BookTicket() {
           lastStop.name ||
           train.to;
 
-        console.log('Selected train schedule:', schedule);
-        console.log('Train stops:', stops);
-
         setRoute({
           from: source || 'Not available',
           to: destination || 'Not available'
@@ -231,7 +244,6 @@ export default function BookTicket() {
       } catch (error) {
         console.error('Schedule loading error:', error);
 
-        // Keep the route from the local train catalog.
         if (!cancelled) {
           setRoute({
             from: train.from || 'Not available',
@@ -252,6 +264,14 @@ export default function BookTicket() {
     };
   }, [trainNumber, train]);
 
+  // Handle train selection.
+  function handleTrainChange(e) {
+    setTrainNumber(e.target.value);
+    setStep(-1);
+    setMessage('');
+  }
+
+  // Submit booking.
   async function startBooking(e) {
     e.preventDefault();
 
@@ -259,16 +279,19 @@ export default function BookTicket() {
 
     setMessage('');
 
+    // Login validation.
     if (!user?.email) {
       setMessage('Please log in before booking a train.');
       return;
     }
 
+    // Required field validation.
     if (
       !train ||
       !passenger.name.trim() ||
       !passenger.age ||
       !passenger.gender ||
+      !passenger.phoneNumber.trim() ||
       !journeyDate
     ) {
       setMessage('Please complete all booking details.');
@@ -292,24 +315,45 @@ export default function BookTicket() {
       return;
     }
 
-    setBusy(true);
-    setStep(0);
-    setMessage('Validating your booking details...');
-
     try {
+      setBusy(true);
+      setStep(0);
+      setMessage('Validating your booking details...');
+
+      // Validate passenger age.
       const age = Number(passenger.age);
 
       if (!Number.isInteger(age) || age < 1 || age > 120) {
-        throw new Error('Please enter a valid passenger age.');
+        throw new Error(
+          'Passenger age must be between 1 and 120.'
+        );
       }
 
+      // Validate Indian mobile number.
+      const phoneNumber = passenger.phoneNumber.trim();
+
+      if (!/^[6-9]\d{9}$/.test(phoneNumber)) {
+        throw new Error(
+          'Please enter a valid 10-digit Indian mobile number.'
+        );
+      }
+
+      // Validate gender.
+      if (!['Male', 'Female'].includes(passenger.gender)) {
+        throw new Error('Please select a valid gender.');
+      }
+
+      // Validate journey date.
       if (journeyDate < getToday()) {
-        throw new Error('Journey date cannot be in the past.');
+        throw new Error(
+          'Journey date cannot be in the past.'
+        );
       }
 
+      // Prepare data according to backend controller.
       const bookingData = {
         userName: user.name || passenger.name.trim(),
-        userEmail: user.email,
+        userEmail: user.email.trim().toLowerCase(),
 
         trainNumber: train.number,
         trainName: train.name,
@@ -323,14 +367,19 @@ export default function BookTicket() {
         passengerAge: age,
         passengerGender: passenger.gender,
 
+        phoneNumber,
+
         travelClass: passenger.seatClass
       };
 
+      console.log('Booking request:', bookingData);
+
       setStep(1);
       setMessage(
-        'Saving booking in MongoDB and sending Gmail confirmation...'
+        'Saving your booking in MongoDB...'
       );
 
+      // Send booking request to Express backend.
       const response = await fetch(`${API_URL}/bookings`, {
         method: 'POST',
         headers: {
@@ -339,16 +388,41 @@ export default function BookTicket() {
         body: JSON.stringify(bookingData)
       });
 
-      const result = await response.json();
+      // Safely parse backend response.
+      const result = await response.json().catch(() => ({}));
 
       if (!response.ok || !result.success || !result.booking) {
         throw new Error(
-          result.message || 'Unable to complete demo booking.'
+          result.message || 'Unable to complete your booking.'
         );
       }
 
-      const booking = result.booking;
+      // Backend response fields.
+      const savedBooking = result.booking;
 
+      // Normalize the response for the confirmation page.
+      const booking = {
+        ...savedBooking,
+
+        _id: savedBooking.bookingId,
+        bookingId: savedBooking.bookingId,
+
+        pnr: savedBooking.pnr,
+        status: savedBooking.status,
+        bookingStatus: savedBooking.status,
+
+        userName: bookingData.userName,
+        userEmail: bookingData.userEmail,
+
+        passengerName: savedBooking.passengerName,
+        passengerAge: savedBooking.passengerAge,
+        passengerGender: savedBooking.passengerGender,
+
+        phoneNumber: savedBooking.phoneNumber,
+        travelClass: savedBooking.travelClass
+      };
+
+      // Save the latest booking locally.
       localStorage.setItem(
         'latestBooking',
         JSON.stringify(booking)
@@ -357,49 +431,52 @@ export default function BookTicket() {
       setStep(2);
 
       setMessage(
-        booking.emailSent
-          ? 'Demo booking saved! Confirmation email sent.'
-          : 'Demo booking saved, but email delivery failed.'
+        'Your demo booking has been saved successfully!'
       );
 
+      console.log('Booking successful:', booking);
+
+      // Navigate to booking confirmation.
       navigate('/booking-confirmation', {
         state: { booking }
       });
+
     } catch (error) {
       console.error('Booking error:', error);
 
       setStep(-1);
+
       setMessage(
-        error.message || 'Booking demonstration failed.'
+        error.message || 'Booking failed. Please try again.'
       );
     } finally {
       setBusy(false);
     }
   }
 
-  function handleTrainChange(e) {
-    setTrainNumber(e.target.value);
-    setStep(-1);
-    setMessage('');
-  }
-
   return (
     <section className="page narrow-page">
-      <p className="eyebrow">BOOK YOUR JOURNEY</p>
+
+      <p className="eyebrow">
+        BOOK YOUR JOURNEY
+      </p>
 
       <h1>Railway Ticket Booking</h1>
 
       <p className="lead">
-        Select a train and enter your journey and passenger details
-        to complete your demo booking.
+        Select your train and enter your journey and
+        passenger details to complete your demo booking.
       </p>
 
       <div className="content-card">
+
         {loadingTrains ? (
           <p>Loading demo trains...</p>
         ) : trainError ? (
           <div className="empty-state">
+
             <strong>Unable to load trains.</strong>
+
             <p>{trainError}</p>
 
             <button
@@ -409,11 +486,20 @@ export default function BookTicket() {
             >
               Try Again
             </button>
+
           </div>
         ) : (
-          <form className="stack-form" onSubmit={startBooking}>
+
+          <form
+            className="stack-form"
+            onSubmit={startBooking}
+          >
+
+            {/* Logged-in user */}
+
             <label>
               Logged-in user
+
               <input
                 className="field"
                 value={user?.email || 'Please log in'}
@@ -421,8 +507,11 @@ export default function BookTicket() {
               />
             </label>
 
+            {/* Train selection */}
+
             <label>
               Select train
+
               <select
                 className="field"
                 required
@@ -430,18 +519,26 @@ export default function BookTicket() {
                 onChange={handleTrainChange}
                 disabled={busy}
               >
-                <option value="">Choose a train</option>
+                <option value="">
+                  Choose a train
+                </option>
 
                 {trains.map((item) => (
-                  <option key={item.number} value={item.number}>
+                  <option
+                    key={item.number}
+                    value={item.number}
+                  >
                     {item.number} — {item.name}
                   </option>
                 ))}
               </select>
             </label>
 
+            {/* Selected train details */}
+
             {train && (
               <div className="booking-summary">
+
                 <span>
                   Train number: <b>{train.number}</b>
                 </span>
@@ -458,11 +555,15 @@ export default function BookTicket() {
                       : `${route.from || 'Not available'} → ${route.to || 'Not available'}`}
                   </b>
                 </span>
+
               </div>
             )}
 
+            {/* Journey date */}
+
             <label>
               Journey date
+
               <input
                 className="field"
                 type="date"
@@ -474,81 +575,134 @@ export default function BookTicket() {
               />
             </label>
 
+            {/* Passenger name */}
+
             <label>
               Passenger name
+
               <input
                 className="field"
                 type="text"
+                placeholder="Enter passenger full name"
                 required
+                maxLength={100}
                 value={passenger.name}
                 onChange={(e) =>
-                  setPassenger({
-                    ...passenger,
-                    name: e.target.value
-                  })
+                  updatePassenger('name', e.target.value)
                 }
                 disabled={busy}
               />
             </label>
 
+            {/* Passenger age */}
+
             <label>
-              Age
+              Passenger age
+
               <input
                 className="field"
                 type="number"
+                placeholder="Enter age"
                 min="1"
                 max="120"
                 required
                 value={passenger.age}
                 onChange={(e) =>
-                  setPassenger({
-                    ...passenger,
-                    age: e.target.value
-                  })
+                  updatePassenger('age', e.target.value)
                 }
                 disabled={busy}
               />
             </label>
 
+            {/* Passenger gender */}
+
             <label>
               Gender
+
               <select
                 className="field"
                 required
                 value={passenger.gender}
                 onChange={(e) =>
-                  setPassenger({
-                    ...passenger,
-                    gender: e.target.value
-                  })
+                  updatePassenger('gender', e.target.value)
                 }
                 disabled={busy}
               >
-                <option value="">Select gender</option>
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
+                <option value="">
+                  Select gender
+                </option>
+
+                <option value="Male">
+                  Male
+                </option>
+
+                <option value="Female">
+                  Female
+                </option>
               </select>
             </label>
 
+            {/* Phone number - required by backend */}
+
+            <label>
+              Mobile number
+
+              <input
+                className="field"
+                type="tel"
+                placeholder="Enter 10-digit mobile number"
+                inputMode="numeric"
+                pattern="[6-9][0-9]{9}"
+                maxLength={10}
+                minLength={10}
+                required
+                value={passenger.phoneNumber}
+                onChange={(e) =>
+                  updatePassenger(
+                    'phoneNumber',
+                    e.target.value.replace(/\D/g, '').slice(0, 10)
+                  )
+                }
+                disabled={busy}
+              />
+
+              <small className="muted">
+                Enter a valid 10-digit Indian mobile number.
+              </small>
+            </label>
+
+            {/* Seat class */}
+
             <label>
               Seat class
+
               <select
                 className="field"
                 value={passenger.seatClass}
                 onChange={(e) =>
-                  setPassenger({
-                    ...passenger,
-                    seatClass: e.target.value
-                  })
+                  updatePassenger('seatClass', e.target.value)
                 }
                 disabled={busy}
               >
-                <option>Sleeper</option>
-                <option>AC 3 Tier</option>
-                <option>AC 2 Tier</option>
-                <option>First Class</option>
+                <option value="Sleeper">
+                  Sleeper
+                </option>
+
+                <option value="AC 3 Tier">
+                  AC 3 Tier
+                </option>
+
+                <option value="AC 2 Tier">
+                  AC 2 Tier
+                </option>
+
+                <option value="First Class">
+                  First Class
+                </option>
               </select>
             </label>
+
+            {/* Submit booking */}
 
             <button
               className="button primary full-width"
@@ -566,14 +720,19 @@ export default function BookTicket() {
                   ? 'Loading Train Route...'
                   : 'Confirm Demo Booking'}
             </button>
+
           </form>
         )}
 
+        {/* Booking workflow */}
+
         {step >= 0 && (
           <div className="workflow content-card">
+
             <h2>Booking Workflow</h2>
 
             <div className="workflow-steps">
+
               {STEPS.map((label, index) => (
                 <div
                   className={`workflow-step ${
@@ -585,30 +744,45 @@ export default function BookTicket() {
                   }`}
                   key={label}
                 >
+
                   <span>
                     {index < step ? '✓' : index + 1}
                   </span>
 
                   {label}
+
                 </div>
               ))}
+
             </div>
 
-            <p className="workflow-message">{message}</p>
+            <p className="workflow-message">
+              {message}
+            </p>
+
           </div>
         )}
 
+        {/* Validation and error messages */}
+
         {step === -1 && message && (
-          <p className="workflow-message">{message}</p>
+          <p className="workflow-message">
+            {message}
+          </p>
         )}
+
       </div>
 
+      {/* Demo disclaimer */}
+
       <p className="muted small">
-        This is a demo booking system. It saves booking details
-        in MongoDB and sends email confirmation. It does not
-        reserve real railway seats, process payments, or generate
-        an official Indian Railways PNR.
+        This is a demo booking system. Booking details
+        are saved in MongoDB and a booking notification
+        is created. It does not reserve real railway
+        seats, process payments, or generate an official
+        Indian Railways PNR.
       </p>
+
     </section>
   );
 }

@@ -1,11 +1,13 @@
 
 import Booking from "../models/Booking.js";
-import sendBookingConfirmation from "../services/emailService.js";
 import Notification from "../models/Notification.js";
 import mongoose from "mongoose";
 
 const isValidEmail = (email) =>
   /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+const isValidPhone = (phone) =>
+  /^[6-9]\d{9}$/.test(phone);
 
 // Delete one booking belonging to the supplied email
 export const deleteBooking = async (req, res, next) => {
@@ -88,6 +90,7 @@ export const createBooking = async (req, res, next) => {
       passengerName,
       passengerAge,
       passengerGender,
+      phoneNumber,
       travelClass
     } = req.body;
 
@@ -101,6 +104,7 @@ export const createBooking = async (req, res, next) => {
       to,
       passengerName,
       passengerGender,
+      phoneNumber,
       travelClass
     ];
 
@@ -126,6 +130,16 @@ export const createBooking = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: "Please provide a valid email address."
+      });
+    }
+
+    // Validate Indian mobile number
+    const mobile = phoneNumber.trim();
+
+    if (!isValidPhone(mobile)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter a valid 10-digit Indian mobile number."
       });
     }
 
@@ -193,6 +207,7 @@ export const createBooking = async (req, res, next) => {
       passengerName: passengerName.trim(),
       passengerAge: age,
       passengerGender: gender,
+      phoneNumber: mobile,
       passengerCount: 1,
       passengers: [
         {
@@ -205,44 +220,18 @@ export const createBooking = async (req, res, next) => {
       bookingStatus: "Demo Confirmed"
     });
 
-    // Send Gmail confirmation
-    try {
-      await sendBookingConfirmation(booking);
-
-      booking.emailSent = true;
-      booking.emailError = null;
-
-      await booking.save();
-
-    } catch (emailError) {
-      console.error("Booking email error:", emailError.message);
-
-      booking.emailSent = false;
-      booking.emailError = "Email delivery failed. Please retry.";
-
-      await booking.save();
-    }
-
     // Create booking notification in MongoDB
     try {
       await Notification.create({
         userEmail: booking.userEmail,
         type: "booking",
         title: "Booking Confirmed",
-        message: `Your demo booking for ${booking.trainName} (${booking.trainNumber}) from ${booking.from} to ${booking.to} has been saved successfully. ${
-          booking.emailSent
-            ? "Your confirmation email has also been sent."
-            : "However, your confirmation email could not be sent."
-        }`,
+        message: `Your demo booking for ${booking.trainName} (${booking.trainNumber}) from ${booking.from} to ${booking.to} has been saved successfully.`,
         isRead: false,
         relatedBooking: booking._id
       });
 
-      console.log(
-        "Booking notification created:",
-        booking.userEmail
-      );
-
+      console.log("Booking notification created:", booking.userEmail);
     } catch (notificationError) {
       console.error(
         "Booking notification error:",
@@ -253,10 +242,7 @@ export const createBooking = async (req, res, next) => {
     // Send response to frontend
     return res.status(201).json({
       success: true,
-      message: booking.emailSent
-        ? "Demo booking saved and confirmation email sent."
-        : "Demo booking saved, but confirmation email could not be sent.",
-
+      message: "Demo booking saved successfully.",
       booking: {
         bookingId: booking._id,
         pnr: booking.pnr,
@@ -269,13 +255,12 @@ export const createBooking = async (req, res, next) => {
         passengerName: booking.passengerName,
         passengerAge: booking.passengerAge,
         passengerGender: booking.passengerGender,
+        phoneNumber: booking.phoneNumber,
         passengerCount: booking.passengerCount,
         travelClass: booking.travelClass,
-        emailSent: booking.emailSent,
         createdAt: booking.createdAt
       }
     });
-
   } catch (error) {
     next(error);
   }
@@ -304,7 +289,6 @@ export const getBookings = async (req, res, next) => {
       count: bookings.length,
       bookings
     });
-
   } catch (error) {
     next(error);
   }
