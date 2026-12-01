@@ -72,9 +72,16 @@ const sendBookingConfirmation = async (booking) => {
     return response;
 
   } catch (error) {
-    console.error("EmailJS sending failed:", error.message);
-    throw error;
-  }
+  console.error("========== EMAILJS ERROR ==========");
+  console.error("Error object:", error);
+  console.error("Error name:", error?.name);
+  console.error("Error message:", error?.message);
+  console.error("EmailJS status:", error?.status);
+  console.error("EmailJS response:", error?.text);
+  console.error("====================================");
+
+  throw error;
+}
 };
 
 export default sendBookingConfirmation;
