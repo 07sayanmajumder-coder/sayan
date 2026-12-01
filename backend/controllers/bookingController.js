@@ -294,8 +294,8 @@ export const createBooking = async (req, res, next) => {
 
         status: booking.bookingStatus,
         bookingStatus: booking.bookingStatus,
-
-        emailSent: booking.emailSent,
+emailSent: emailSent,
+        
 
         trainNumber: booking.trainNumber,
         trainName: booking.trainName,
