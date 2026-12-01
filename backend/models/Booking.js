@@ -118,6 +118,12 @@ const bookingSchema = new mongoose.Schema(
       type: String,
       enum: ["Demo Confirmed", "Cancelled"],
       default: "Demo Confirmed"
+    },
+
+    // Email confirmation tracking
+    emailSent: {
+      type: Boolean,
+      default: false
     }
   },
   {
