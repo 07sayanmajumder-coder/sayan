@@ -1,21 +1,35 @@
 
-import { useEffect, useState, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import {
+  useEffect,
+  useState,
+  useCallback
+} from 'react';
+
+import {
+  useNavigate,
+  useLocation
+} from 'react-router-dom';
+
 import { useAuth } from '../context/AuthContext';
 
-const API_URL = "https://railway-booking-backend-n1cx.onrender.com/api";
+const API_URL =
+  'https://railway-booking-backend-n1cx.onrender.com/api';
 
 export default function MyBookings() {
   const navigate = useNavigate();
+  const location = useLocation();
+
   const { user } = useAuth();
 
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [deleting, setDeleting] = useState('');
 
-  const fetchBookings = useCallback(async () => {
+  // Fetch bookings from MongoDB
+  const fetchBookings = useCallback(async (isRefresh = false) => {
     if (!user?.email) {
       setBookings([]);
       setLoading(false);
@@ -23,7 +37,12 @@ export default function MyBookings() {
     }
 
     try {
-      setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
       setError('');
 
       const response = await fetch(
@@ -33,27 +52,35 @@ export default function MyBookings() {
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Unable to load bookings.');
+        throw new Error(
+          result.message || 'Unable to load bookings.'
+        );
       }
 
       setBookings(
-        Array.isArray(result.bookings) ? result.bookings : []
+        Array.isArray(result.bookings)
+          ? result.bookings
+          : []
       );
+
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Something went wrong.');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [user?.email]);
 
+  // Load bookings on page open and when returning to this page
   useEffect(() => {
     fetchBookings();
-  }, [fetchBookings]);
+  }, [fetchBookings, location.key]);
 
-  function formatDate(dateValue) {
-    if (!dateValue) return 'Not available';
+  // Format date
+  function formatDate(value) {
+    if (!value) return 'Not available';
 
-    const date = new Date(dateValue);
+    const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
       return 'Not available';
@@ -67,12 +94,22 @@ export default function MyBookings() {
     });
   }
 
-  async function deleteBooking(booking) {
-    if (!window.confirm(
-      `Are you sure you want to delete booking ${booking.pnr}?`
-    )) {
-      return;
+  // Format currency
+  function formatAmount(amount) {
+    if (amount === undefined || amount === null) {
+      return 'Not available';
     }
+
+    return `₹${Number(amount).toLocaleString('en-IN')}`;
+  }
+
+  // Delete one booking
+  async function deleteBooking(booking) {
+    const confirmed = window.confirm(
+      `Are you sure you want to delete booking ${booking.pnr}?`
+    );
+
+    if (!confirmed) return;
 
     try {
       setDeleting(booking._id);
@@ -81,20 +118,26 @@ export default function MyBookings() {
 
       const response = await fetch(
         `${API_URL}/bookings/${encodeURIComponent(booking._id)}?email=${encodeURIComponent(user.email)}`,
-        { method: 'DELETE' }
+        {
+          method: 'DELETE'
+        }
       );
 
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Unable to delete booking.');
+        throw new Error(
+          result.message || 'Unable to delete booking.'
+        );
       }
 
-      setBookings((previous) =>
-        previous.filter((item) => item._id !== booking._id)
+      setBookings(previous =>
+        previous.filter(
+          item => item._id !== booking._id
+        )
       );
 
-      // Remove the old latest-ticket browser copy if it matches.
+      // Remove latest booking from browser storage if it matches
       try {
         const latest = JSON.parse(
           localStorage.getItem('latestBooking') || 'null'
@@ -112,6 +155,7 @@ export default function MyBookings() {
       }
 
       setMessage('Booking deleted successfully.');
+
     } catch (err) {
       setError(err.message);
     } finally {
@@ -119,6 +163,7 @@ export default function MyBookings() {
     }
   }
 
+  // Delete all bookings
   async function clearAllBookings() {
     if (bookings.length === 0) return;
 
@@ -135,22 +180,28 @@ export default function MyBookings() {
 
       const response = await fetch(
         `${API_URL}/bookings?email=${encodeURIComponent(user.email)}`,
-        { method: 'DELETE' }
+        {
+          method: 'DELETE'
+        }
       );
 
       const result = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || 'Unable to clear bookings.');
+        throw new Error(
+          result.message || 'Unable to clear bookings.'
+        );
       }
 
       setBookings([]);
+
       localStorage.removeItem('latestBooking');
       localStorage.removeItem('bookings');
 
       setMessage(
         `${result.deletedCount} booking(s) deleted successfully.`
       );
+
     } catch (err) {
       setError(err.message);
     } finally {
@@ -158,12 +209,28 @@ export default function MyBookings() {
     }
   }
 
+  // Open ticket
+  function viewTicket(booking) {
+    navigate('/booking-ticket', {
+      state: {
+        booking: {
+          ...booking,
+          status: booking.bookingStatus
+        }
+      }
+    });
+  }
+
+  // Login protection
   if (!user) {
     return (
       <section className="page narrow-page">
         <div className="content-card">
           <h1>Please log in</h1>
-          <p>Log in to view your booking history.</p>
+
+          <p>
+            Log in to view your booking history.
+          </p>
 
           <button
             className="button primary"
@@ -179,62 +246,107 @@ export default function MyBookings() {
   return (
     <section className="page narrow-page">
 
-      <p className="eyebrow">YOUR JOURNEYS</p>
+      {/* Page Header */}
+      <div className="bookings-header">
 
-      <h1>My Bookings</h1>
+        <p className="eyebrow">
+          YOUR JOURNEYS
+        </p>
 
-      <p className="lead">
-        View and manage your previous demo train bookings.
-      </p>
+        <h1>My Bookings</h1>
 
-      <p className="muted small">
-        Logged in as: <strong>{user.email}</strong>
-      </p>
+        <p className="lead">
+          View and manage all your demo train bookings.
+        </p>
 
+        <p className="muted small">
+          Logged in as: <strong>{user.email}</strong>
+        </p>
+
+        <button
+          className="button secondary"
+          onClick={() => fetchBookings(true)}
+          disabled={loading || refreshing || deleting !== ''}
+        >
+          {refreshing ? 'Refreshing...' : 'Refresh Bookings'}
+        </button>
+
+      </div>
+
+      {/* Success Message */}
       {message && (
-        <div className="content-card">
+        <div className="content-card booking-message success-message">
           <p>{message}</p>
         </div>
       )}
 
+      {/* Error Message */}
       {error && (
-        <div className="content-card">
+        <div className="content-card booking-message error-message">
           <p>{error}</p>
 
           <button
             className="button secondary"
-            onClick={fetchBookings}
+            onClick={() => fetchBookings()}
           >
             Try Again
           </button>
         </div>
       )}
 
+      {/* Loading */}
       {loading ? (
         <div className="content-card">
           <p>Loading your bookings...</p>
         </div>
+
       ) : bookings.length === 0 ? (
-        <div className="content-card">
+
+        /* Empty State */
+        <div className="content-card empty-bookings">
+
+          <div className="empty-bookings-icon">
+            <span>🚆</span>
+          </div>
+
           <h2>No bookings found</h2>
 
-          <p>You don't have any saved bookings yet.</p>
+          <p>
+            You haven't made any demo train bookings yet.
+            Start planning your journey.
+          </p>
 
           <button
-            className="button primary"
+            className="button primary full-width"
             onClick={() => navigate('/book-ticket')}
           >
             Book a Train
           </button>
+
         </div>
+
       ) : (
+
         <>
-          <div className="content-card">
+          {/* Booking Summary */}
+          <div className="content-card bookings-overview">
 
-            <h2>Booking History</h2>
+            <div className="booking-overview-top">
+              <div>
+                <p className="eyebrow">
+                  BOOKING OVERVIEW
+                </p>
 
-            <p>
-              Total bookings: <strong>{bookings.length}</strong>
+                <h2>{bookings.length} Bookings</h2>
+              </div>
+
+              <span className="booking-count">
+                {bookings.length}
+              </span>
+            </div>
+
+            <p className="muted small">
+              Your saved booking records from MongoDB.
             </p>
 
             <button
@@ -243,110 +355,190 @@ export default function MyBookings() {
               disabled={deleting !== ''}
             >
               {deleting === 'all'
-                ? 'Clearing Bookings...'
-                : 'Clear All Bookings'}
+                ? 'Deleting All Bookings...'
+                : 'Delete All Bookings'}
             </button>
 
           </div>
 
+          {/* Booking Cards */}
           <div className="stack-form">
 
-            {bookings.map((booking) => (
-              <article
-                className="content-card"
-                key={booking._id}
-              >
+            {bookings.map((booking) => {
 
-                <h2>
-                  {booking.trainNumber} — {booking.trainName}
-                </h2>
+              const payment = booking.payment || {};
 
-                <div className="booking-summary">
+              return (
+                <article
+                  className="content-card booking-card"
+                  key={booking._id}
+                >
 
-                  <span>
-                    Status:{' '}
-                    <strong>
+                  {/* Train Header */}
+                  <div className="booking-card-header">
+
+                    <div>
+                      <p className="eyebrow">
+                        TRAIN DETAILS
+                      </p>
+
+                      <h2>
+                        {booking.trainNumber} — {booking.trainName}
+                      </h2>
+                    </div>
+
+                    <span className="booking-status">
                       {booking.bookingStatus || 'Demo Confirmed'}
+                    </span>
+
+                  </div>
+
+                  {/* PNR */}
+                  <div className="booking-pnr">
+                    <span>DEMO PNR</span>
+
+                    <strong>
+                      {booking.pnr || 'Not available'}
                     </strong>
-                  </span>
+                  </div>
 
-                  <span>
-                    Demo PNR:{' '}
-                    <strong>{booking.pnr}</strong>
-                  </span>
+                  {/* Journey Details */}
+                  <div className="booking-summary">
 
-                </div>
+                    <h3>Journey Information</h3>
 
-                <p>
-                  <strong>From:</strong> {booking.from}
-                </p>
+                    <p>
+                      <strong>From:</strong>{' '}
+                      {booking.from || 'Not available'}
+                    </p>
 
-                <p>
-                  <strong>To:</strong> {booking.to}
-                </p>
+                    <p>
+                      <strong>To:</strong>{' '}
+                      {booking.to || 'Not available'}
+                    </p>
 
-                <p>
-                  <strong>Journey Date:</strong>{' '}
-                  {formatDate(booking.journeyDate)}
-                </p>
+                    <p>
+                      <strong>Journey Date:</strong>{' '}
+                      {formatDate(booking.journeyDate)}
+                    </p>
 
-                <p>
-                  <strong>Passenger:</strong> {booking.passengerName}
-                </p>
+                    <p>
+                      <strong>Travel Class:</strong>{' '}
+                      {booking.travelClass || 'Not available'}
+                    </p>
 
-                <p>
-                  <strong>Age:</strong> {booking.passengerAge}
-                </p>
+                  </div>
 
-                <p>
-                  <strong>Class:</strong> {booking.travelClass}
-                </p>
+                  {/* Passenger Details */}
+                  <div className="booking-summary">
 
-                <p>
-                  <strong>Email:</strong>{' '}
-                  {booking.emailSent ? 'Sent' : 'Not sent'}
-                </p>
+                    <h3>Passenger Information</h3>
 
-                <div className="booking-actions">
+                    <p>
+                      <strong>Name:</strong>{' '}
+                      {booking.passengerName || 'Not available'}
+                    </p>
 
-                  <button
-                    className="button primary"
-                    onClick={() =>
-                      navigate('/booking-ticket', {
-                        state: {
-                          booking: {
-                            ...booking,
-                            status: booking.bookingStatus
-                          }
-                        }
-                      })
-                    }
-                  >
-                    View Ticket
-                  </button>
+                    <p>
+                      <strong>Age:</strong>{' '}
+                      {booking.passengerAge ?? 'Not available'}
+                    </p>
 
-                  <button
-                    className="button secondary"
-                    disabled={deleting !== ''}
-                    onClick={() => deleteBooking(booking)}
-                  >
-                    {deleting === booking._id
-                      ? 'Deleting...'
-                      : 'Delete'}
-                  </button>
+                    <p>
+                      <strong>Gender:</strong>{' '}
+                      {booking.passengerGender || 'Not available'}
+                    </p>
 
-                </div>
+                    <p>
+                      <strong>Phone:</strong>{' '}
+                      {booking.phoneNumber || 'Not available'}
+                    </p>
 
-              </article>
-            ))}
+                    <p>
+                      <strong>Email:</strong>{' '}
+                      {booking.userEmail || 'Not available'}
+                    </p>
+
+                  </div>
+
+                  {/* Payment Details */}
+                  <div className="booking-summary">
+
+                    <h3>Payment Information</h3>
+
+                    <p>
+                      <strong>Payment Method:</strong>{' '}
+                      {payment.method || 'Not available'}
+                    </p>
+
+                    <p>
+                      <strong>Amount:</strong>{' '}
+                      {formatAmount(payment.amount)}
+                    </p>
+
+                    <p>
+                      <strong>Payment Status:</strong>{' '}
+                      {payment.status === 'Demo Paid'
+                        ? 'Demo Payment Successful'
+                        : payment.status || 'Not available'}
+                    </p>
+
+                    <p>
+                      <strong>Transaction ID:</strong>{' '}
+                      {payment.transactionId || 'Not available'}
+                    </p>
+
+                  </div>
+
+                  {/* Email Status */}
+                  <div className="booking-email-status">
+
+                    <strong>Email Confirmation:</strong>
+
+                    <span>
+                      {booking.emailSent
+                        ? 'Confirmation email sent'
+                        : 'Email not confirmed'}
+                    </span>
+
+                  </div>
+
+                  {/* Booking Actions */}
+                  <div className="booking-actions">
+
+                    <button
+                      className="button primary"
+                      onClick={() => viewTicket(booking)}
+                      disabled={deleting !== ''}
+                    >
+                      View Ticket
+                    </button>
+
+                    <button
+                      className="button secondary"
+                      onClick={() => deleteBooking(booking)}
+                      disabled={deleting !== ''}
+                    >
+                      {deleting === booking._id
+                        ? 'Deleting...'
+                        : 'Delete Booking'}
+                    </button>
+
+                  </div>
+
+                </article>
+              );
+            })}
 
           </div>
         </>
       )}
 
+      {/* Disclaimer */}
       <p className="muted small">
         These are demo booking records stored in MongoDB.
-        They are not official railway reservations.
+        They are not official Indian Railways reservations,
+        valid travel tickets, or official PNRs.
       </p>
 
     </section>

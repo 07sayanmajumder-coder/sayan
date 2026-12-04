@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 import crypto from "crypto";
 
@@ -9,18 +8,46 @@ const passengerSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
-
     age: {
       type: Number,
       required: true,
       min: 1,
       max: 120
     },
-
     gender: {
       type: String,
       enum: ["Male", "Female"],
       required: true
+    }
+  },
+  { _id: false }
+);
+
+const paymentSchema = new mongoose.Schema(
+  {
+    method: {
+      type: String,
+      enum: ["UPI", "Card", "Wallet"],
+      required: true
+    },
+    transactionId: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    amount: {
+      type: Number,
+      required: true,
+      min: 0
+    },
+    status: {
+      type: String,
+      enum: ["Pending", "Paid", "Failed"],
+      default: "Pending"
+    },
+    paidAt: {
+      type: Date,
+      default: null
     }
   },
   { _id: false }
@@ -114,13 +141,17 @@ const bookingSchema = new mongoose.Schema(
       required: true
     },
 
+    payment: {
+      type: paymentSchema,
+      required: true
+    },
+
     bookingStatus: {
       type: String,
       enum: ["Demo Confirmed", "Cancelled"],
       default: "Demo Confirmed"
     },
 
-    // Email confirmation tracking
     emailSent: {
       type: Boolean,
       default: false

@@ -16,6 +16,7 @@ export default function BookingTicket() {
   }
 
   const booking = location.state?.booking || storedBooking;
+  const payment = booking?.payment || {};
 
   function formatDate(value) {
     if (!value) return 'Not available';
@@ -23,7 +24,7 @@ export default function BookingTicket() {
     const date = new Date(value);
 
     if (Number.isNaN(date.getTime())) {
-      return value;
+      return 'Not available';
     }
 
     return date.toLocaleDateString('en-IN', {
@@ -32,6 +33,14 @@ export default function BookingTicket() {
       year: 'numeric',
       timeZone: 'UTC'
     });
+  }
+
+  function formatAmount(value) {
+    if (value === undefined || value === null) {
+      return 'Not available';
+    }
+
+    return `₹${Number(value).toLocaleString('en-IN')}`;
   }
 
   if (!booking) {
@@ -56,30 +65,58 @@ export default function BookingTicket() {
     );
   }
 
+  const bookingReference =
+    booking.pnr ||
+    booking.bookingId ||
+    booking._id ||
+    'Not available';
+
+  const bookingStatus =
+    booking.bookingStatus ||
+    booking.status ||
+    'Demo Confirmed';
+
   return (
     <section className="page narrow-page">
+
       <div className="content-card">
 
-        <p className="eyebrow">YOUR JOURNEY DOCUMENT</p>
+        {/* Confirmation Header */}
+        <div className="ticket-header">
 
-        <h1>Booking Ticket</h1>
+          <div className="ticket-success-icon">
+            ✓
+          </div>
 
-        <p className="lead">
-          Your demo booking details are displayed below.
-        </p>
+          <p className="eyebrow">
+            BOOKING CONFIRMATION
+          </p>
 
+          <h1>Booking Confirmed</h1>
+
+          <p className="lead">
+            Your demo booking details are displayed below.
+          </p>
+
+        </div>
+
+        {/* Booking Reference */}
+        <div className="ticket-reference">
+
+          <span>DEMO PNR / BOOKING REFERENCE</span>
+
+          <h2>{bookingReference}</h2>
+
+          <span className="ticket-status">
+            {bookingStatus}
+          </span>
+
+        </div>
+
+        {/* Journey Information */}
         <div className="booking-summary">
-          <h2>Booking Information</h2>
 
-          <p>
-            <strong>PNR / Reference:</strong>{' '}
-            {booking.pnr || booking.bookingId || booking._id || 'Not available'}
-          </p>
-
-          <p>
-            <strong>Booking Status:</strong>{' '}
-            {booking.bookingStatus || booking.status || 'Demo Confirmed'}
-          </p>
+          <h2>Journey Information</h2>
 
           <p>
             <strong>Train Number:</strong>{' '}
@@ -105,9 +142,22 @@ export default function BookingTicket() {
             <strong>Journey Date:</strong>{' '}
             {formatDate(booking.journeyDate)}
           </p>
+
+          <p>
+            <strong>Travel Class:</strong>{' '}
+            {booking.travelClass || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Booking Created:</strong>{' '}
+            {formatDate(booking.createdAt)}
+          </p>
+
         </div>
 
+        {/* Passenger Information */}
         <div className="booking-summary">
+
           <h2>Passenger Information</h2>
 
           <p>
@@ -117,7 +167,7 @@ export default function BookingTicket() {
 
           <p>
             <strong>Age:</strong>{' '}
-            {booking.passengerAge || 'Not available'}
+            {booking.passengerAge ?? 'Not available'}
           </p>
 
           <p>
@@ -126,8 +176,8 @@ export default function BookingTicket() {
           </p>
 
           <p>
-            <strong>Travel Class:</strong>{' '}
-            {booking.travelClass || 'Not available'}
+            <strong>Phone Number:</strong>{' '}
+            {booking.phoneNumber || 'Not available'}
           </p>
 
           <p>
@@ -137,30 +187,83 @@ export default function BookingTicket() {
 
           <p>
             <strong>Email Confirmation:</strong>{' '}
-            {booking.emailSent ? 'Sent' : 'Not confirmed'}
+            {booking.emailSent === true ? 'Sent' : 'Not sent'}
           </p>
+
         </div>
 
-        <button
-          className="button primary full-width"
-          onClick={() => window.print()}
-        >
-          Print Ticket
-        </button>
+        {/* Payment Information */}
+        <div className="booking-summary">
 
-        <button
-          className="button secondary full-width"
-          onClick={() => navigate('/my-bookings')}
-        >
-          Back to My Bookings
-        </button>
+          <h2>Payment Information</h2>
+
+          <p>
+            <strong>Payment Method:</strong>{' '}
+            {payment.method || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Payment Amount:</strong>{' '}
+            {formatAmount(payment.amount)}
+          </p>
+
+          <p>
+            <strong>Payment Status:</strong>{' '}
+            {payment.status === 'Paid'
+              ? 'Demo Payment Successful'
+              : payment.status === 'Demo Paid'
+                ? 'Demo Payment Successful'
+                : payment.status || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Transaction ID:</strong>{' '}
+            {payment.transactionId || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Payment Date:</strong>{' '}
+            {formatDate(payment.paidAt)}
+          </p>
+
+        </div>
+
+        {/* Ticket Actions */}
+        <div className="ticket-actions">
+
+          <button
+            className="button primary full-width"
+            onClick={() => window.print()}
+          >
+            Print Ticket
+          </button>
+
+          <button
+            className="button secondary full-width"
+            onClick={() => navigate('/my-bookings')}
+          >
+            Back to My Bookings
+          </button>
+
+          <button
+            className="button secondary full-width"
+            onClick={() => navigate('/')}
+          >
+            Back to Home
+          </button>
+
+        </div>
 
       </div>
 
-      <p className="muted small">
-        This is a demo booking document, not an official
-        Indian Railways ticket or valid travel reservation.
+      {/* Disclaimer */}
+      <p className="muted small ticket-disclaimer">
+        This is a demo booking document generated by
+        Where Is My Train. The PNR and payment transaction
+        are simulated. This is not an official Indian Railways
+        ticket, valid travel reservation, or payment receipt.
       </p>
+
     </section>
   );
 }
