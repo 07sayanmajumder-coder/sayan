@@ -1,7 +1,7 @@
-
 import Booking from "../models/Booking.js";
 import Notification from "../models/Notification.js";
 import mongoose from "mongoose";
+import crypto from "crypto";
 import sendBookingConfirmation from "../services/emailService.js";
 
 const isValidEmail = (email) =>
@@ -77,7 +77,7 @@ export const deleteAllBookings = async (req, res, next) => {
   }
 };
 
-// Create a new demo booking
+// Create a booking after simulated payment
 export const createBooking = async (req, res, next) => {
   try {
     const {
@@ -92,10 +92,12 @@ export const createBooking = async (req, res, next) => {
       passengerAge,
       passengerGender,
       phoneNumber,
-      travelClass
+      travelClass,
+      paymentMethod,
+      paymentAmount
     } = req.body;
 
-    // Validate required fields
+    // Validate required booking fields
     const requiredFields = [
       userName,
       userEmail,
@@ -116,11 +118,15 @@ export const createBooking = async (req, res, next) => {
       !journeyDate ||
       passengerAge === undefined ||
       passengerAge === null ||
-      passengerAge === ""
+      passengerAge === "" ||
+      !paymentMethod ||
+      paymentAmount === undefined ||
+      paymentAmount === null ||
+      paymentAmount === ""
     ) {
       return res.status(400).json({
         success: false,
-        message: "Please provide all required booking details."
+        message: "Please provide all booking and payment details."
       });
     }
 
@@ -134,7 +140,7 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
-    // Validate Indian mobile number
+    // Validate mobile number
     const mobile = phoneNumber.trim();
 
     if (!isValidPhone(mobile)) {
@@ -161,6 +167,26 @@ export const createBooking = async (req, res, next) => {
       return res.status(400).json({
         success: false,
         message: "Passenger gender must be Male or Female."
+      });
+    }
+
+    // Validate payment method
+    const allowedPaymentMethods = ["UPI", "Card", "Wallet"];
+
+    if (!allowedPaymentMethods.includes(paymentMethod)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please select a valid demo payment method."
+      });
+    }
+
+    // Validate payment amount
+    const amount = Number(paymentAmount);
+
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid demo payment amount."
       });
     }
 
@@ -196,7 +222,29 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
-    // Save booking in MongoDB
+    /*
+      DEMO PAYMENT SIMULATION
+
+      This does not contact a bank or payment gateway.
+      The backend generates a demo transaction ID and
+      records the simulated payment as successful.
+    */
+
+    const transactionId =
+      "DEMO-" +
+      paymentMethod.toUpperCase() +
+      "-" +
+      crypto.randomBytes(5).toString("hex").toUpperCase();
+
+    const payment = {
+      method: paymentMethod,
+      transactionId,
+      amount: Number(amount.toFixed(2)),
+      status: "Paid",
+      paidAt: new Date()
+    };
+
+    // Save booking only after the demo payment step
     const booking = await Booking.create({
       userName: userName.trim(),
       userEmail: email,
@@ -218,19 +266,21 @@ export const createBooking = async (req, res, next) => {
         }
       ],
       travelClass: travelClass.trim(),
+      payment,
       bookingStatus: "Demo Confirmed",
       emailSent: false
     });
 
+    console.log("Demo payment completed:", transactionId);
     console.log("Booking saved:", booking._id);
 
-    // Create notification in MongoDB
+    // Create notification
     try {
       await Notification.create({
         userEmail: booking.userEmail,
         type: "booking",
         title: "Booking Confirmed",
-        message: `Your demo booking for ${booking.trainName} (${booking.trainNumber}) from ${booking.from} to ${booking.to} has been saved successfully.`,
+        message: `Your demo booking for ${booking.trainName} (${booking.trainNumber}) from ${booking.from} to ${booking.to} has been saved successfully after demo payment.`,
         isRead: false,
         relatedBooking: booking._id
       });
@@ -261,15 +311,10 @@ export const createBooking = async (req, res, next) => {
       );
     }
 
-    // Save email confirmation status in MongoDB
+    // Save email confirmation status
     try {
       booking.emailSent = emailSent;
       await booking.save();
-
-      console.log(
-        "Booking email status saved:",
-        booking.emailSent
-      );
     } catch (saveError) {
       console.error(
         "Could not save email confirmation status:",
@@ -277,14 +322,10 @@ export const createBooking = async (req, res, next) => {
       );
     }
 
-    // Return booking response
+    // Return booking and payment details
     return res.status(201).json({
       success: true,
-
-      message: emailSent
-        ? "Demo booking saved successfully. Confirmation email sent."
-        : "Demo booking saved successfully. Email could not be sent.",
-
+      message: "Demo payment successful. Your demo booking is confirmed.",
       emailSent,
 
       booking: {
@@ -294,8 +335,6 @@ export const createBooking = async (req, res, next) => {
 
         status: booking.bookingStatus,
         bookingStatus: booking.bookingStatus,
-emailSent: emailSent,
-        
 
         trainNumber: booking.trainNumber,
         trainName: booking.trainName,
@@ -309,10 +348,20 @@ emailSent: emailSent,
 
         userName: booking.userName,
         userEmail: booking.userEmail,
-
         phoneNumber: booking.phoneNumber,
+
         passengerCount: booking.passengerCount,
         travelClass: booking.travelClass,
+
+        payment: {
+          method: booking.payment.method,
+          transactionId: booking.payment.transactionId,
+          amount: booking.payment.amount,
+          status: booking.payment.status,
+          paidAt: booking.payment.paidAt
+        },
+
+        emailSent: booking.emailSent,
         createdAt: booking.createdAt
       }
     });
