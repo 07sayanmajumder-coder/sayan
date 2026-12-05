@@ -2,15 +2,16 @@
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
-import authRoutes from "./routes/authRoutes.js";
 
 dotenv.config();
 
 import connectDB from "./config/db.js";
 
+import authRoutes from "./routes/authRoutes.js";
 import trainRoutes from "./routes/trainRoutes.js";
 import bookingRoutes from "./routes/bookingRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import walletRoutes from "./routes/walletRoutes.js";
 
 const app = express();
 
@@ -33,13 +34,14 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Existing train APIs
+// Existing APIs
 app.use("/api/trains", trainRoutes);
-
-// New demo booking APIs
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/notifications", notificationRoutes);
+
+// NEW: Wallet APIs
+app.use("/api/wallet", walletRoutes);
 
 // Not found
 app.use((req, res) => {
@@ -51,7 +53,7 @@ app.use((req, res) => {
 
 // Global error handler
 app.use((error, req, res, next) => {
-  console.error("Backend error:", error.message);
+  console.error("Backend error:", error);
 
   const status = error.status === 429 ? 429 : 500;
 
@@ -71,8 +73,8 @@ const startServer = async () => {
       console.log("Where Is My Train Backend");
       console.log(`Server running: http://localhost:${PORT}`);
       console.log("----------------------------------");
+      console.log("Wallet API: /api/wallet");
     });
-
   } catch (error) {
     console.error("Server startup failed:", error.message);
     process.exit(1);
