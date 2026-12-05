@@ -1,6 +1,8 @@
 
 import Booking from "../models/Booking.js";
 import Notification from "../models/Notification.js";
+import Wallet from "../models/Wallet.js";
+import WalletTransaction from "../models/WalletTransaction.js";
 import mongoose from "mongoose";
 import crypto from "crypto";
 import sendBookingConfirmation from "../services/emailService.js";
@@ -10,6 +12,34 @@ const isValidEmail = (email) =>
 
 const isValidPhone = (phone) =>
   /^[6-9]\d{9}$/.test(phone);
+
+const generateTransactionId = (prefix) =>
+  `${prefix}-${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+
+// Attempt to restore a wallet debit if booking creation fails.
+const refundWalletDebit = async ({
+  email,
+  amount,
+  transactionId
+}) => {
+  try {
+    await Wallet.updateOne(
+      { userEmail: email },
+      { $inc: { balance: amount } }
+    );
+
+    await WalletTransaction.deleteOne({
+      transactionId
+    });
+
+    console.log("Demo wallet refund completed:", transactionId);
+  } catch (error) {
+    console.error(
+      "IMPORTANT: Wallet refund failed. Manual review required:",
+      error.message
+    );
+  }
+};
 
 // Delete one booking belonging to the supplied email
 export const deleteBooking = async (req, res, next) => {
@@ -80,6 +110,8 @@ export const deleteAllBookings = async (req, res, next) => {
 
 // Create a booking after simulated payment
 export const createBooking = async (req, res, next) => {
+  let walletDebit = null;
+
   try {
     const {
       userName,
@@ -148,7 +180,7 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
-    // Support both the new passengers array and old single-passenger requests
+    // Support both new passengers array and old single-passenger requests
     let passengerInput;
 
     if (Array.isArray(requestedPassengers)) {
@@ -230,9 +262,7 @@ export const createBooking = async (req, res, next) => {
         });
       }
 
-      // Project passenger categories:
-      // Adult: age 12 or above
-      // Child: age 1 to 11
+      // Adult: age 12 or above; Child: age 1 to 11
       const expectedType = age >= 12 ? "adult" : "child";
 
       const type = passenger.type
@@ -273,7 +303,6 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
-    // Use the first passenger for legacy fields
     const firstPassenger = normalizedPassengers[0];
 
     // Validate payment method
@@ -286,13 +315,26 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
-    // Validate payment amount
-    const amount = Number(paymentAmount);
+    // Validate and normalize payment amount
+    const rawAmount = Number(paymentAmount);
 
-    if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+    if (
+      !Number.isFinite(rawAmount) ||
+      rawAmount <= 0 ||
+      rawAmount > 1000000
+    ) {
       return res.status(400).json({
         success: false,
         message: "Please provide a valid demo payment amount."
+      });
+    }
+
+    const amount = Number(rawAmount.toFixed(2));
+
+    if (amount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid payment amount."
       });
     }
 
@@ -328,55 +370,137 @@ export const createBooking = async (req, res, next) => {
       });
     }
 
+    // Wallet payment: atomically check and deduct the available balance.
+    if (paymentMethod === "Wallet") {
+      const wallet = await Wallet.findOneAndUpdate(
+        {
+          userEmail: email,
+          status: "Active",
+          balance: { $gte: amount }
+        },
+        {
+          $inc: { balance: -amount }
+        },
+        {
+          new: true
+        }
+      );
+
+      if (!wallet) {
+        const existingWallet = await Wallet.findOne({
+          userEmail: email
+        });
+
+        return res.status(400).json({
+          success: false,
+          message: existingWallet
+            ? `Insufficient wallet balance. Available balance: ₹${existingWallet.balance}.`
+            : "Wallet not found. Please add demo money first.",
+          walletBalance: existingWallet?.balance ?? 0
+        });
+      }
+
+      const balanceAfter = Number(wallet.balance.toFixed(2));
+      const balanceBefore = Number(
+        (balanceAfter + amount).toFixed(2)
+      );
+
+      const walletTransactionId = generateTransactionId(
+        "WALLET-DEBIT"
+      );
+
+      try {
+        await WalletTransaction.create({
+          userEmail: email,
+          transactionId: walletTransactionId,
+          type: "Debit",
+          source: "Wallet",
+          amount,
+          balanceBefore,
+          balanceAfter,
+          description: "Demo train ticket booking payment",
+          status: "Completed"
+        });
+
+        walletDebit = {
+          transactionId: walletTransactionId,
+          balanceAfter
+        };
+      } catch (transactionError) {
+        // Restore the balance if the debit history cannot be recorded.
+        await Wallet.updateOne(
+          { userEmail: email },
+          { $inc: { balance: amount } }
+        );
+
+        throw transactionError;
+      }
+    }
+
     /*
       DEMO PAYMENT SIMULATION
 
-      This does not contact a bank or payment gateway.
-      The backend generates a demo transaction ID and
-      records the simulated payment as successful.
+      No bank or real payment gateway is contacted.
+      Wallet payments are deducted from the demo wallet.
+      UPI and Card payments are simulated.
     */
 
-    const transactionId =
-      "DEMO-" +
-      paymentMethod.toUpperCase() +
-      "-" +
-      crypto.randomBytes(5).toString("hex").toUpperCase();
+    const transactionId = generateTransactionId(
+      `DEMO-${paymentMethod.toUpperCase()}`
+    );
 
     const payment = {
       method: paymentMethod,
       transactionId,
-      amount: Number(amount.toFixed(2)),
+      amount,
       status: "Paid",
       paidAt: new Date()
     };
 
     // Save booking with all passenger details
-    const booking = await Booking.create({
-      userName: userName.trim(),
-      userEmail: email,
+    let booking;
 
-      trainNumber: trainNumber.trim(),
-      trainName: trainName.trim(),
-      from: from.trim(),
-      to: to.trim(),
-      journeyDate: date,
+    try {
+      booking = await Booking.create({
+        userName: userName.trim(),
+        userEmail: email,
 
-      // Legacy first-passenger fields
-      passengerName: firstPassenger.name,
-      passengerAge: firstPassenger.age,
-      passengerGender: firstPassenger.gender,
+        trainNumber: trainNumber.trim(),
+        trainName: trainName.trim(),
+        from: from.trim(),
+        to: to.trim(),
+        journeyDate: date,
 
-      // New multiple-passenger fields
-      passengerCount: normalizedPassengers.length,
-      passengers: normalizedPassengers,
+        // Legacy first-passenger fields
+        passengerName: firstPassenger.name,
+        passengerAge: firstPassenger.age,
+        passengerGender: firstPassenger.gender,
 
-      phoneNumber: mobile,
-      travelClass: travelClass.trim(),
+        // Multiple-passenger fields
+        passengerCount: normalizedPassengers.length,
+        passengers: normalizedPassengers,
 
-      payment,
-      bookingStatus: "Demo Confirmed",
-      emailSent: false
-    });
+        phoneNumber: mobile,
+        travelClass: travelClass.trim(),
+
+        payment,
+        bookingStatus: "Demo Confirmed",
+        emailSent: false
+      });
+    } catch (bookingError) {
+      // Restore wallet balance if booking creation fails.
+      if (walletDebit) {
+        await refundWalletDebit({
+          email,
+          amount,
+          transactionId: walletDebit.transactionId
+        });
+
+        walletDebit = null;
+      }
+
+      throw bookingError;
+    }
 
     console.log("Demo payment completed:", transactionId);
     console.log("Booking saved:", booking._id);
@@ -435,6 +559,14 @@ export const createBooking = async (req, res, next) => {
       success: true,
       message: "Demo payment successful. Your demo booking is confirmed.",
       emailSent,
+
+      walletBalance: walletDebit
+        ? walletDebit.balanceAfter
+        : undefined,
+
+      walletTransactionId: walletDebit
+        ? walletDebit.transactionId
+        : undefined,
 
       booking: {
         bookingId: booking._id,

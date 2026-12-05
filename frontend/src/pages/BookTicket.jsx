@@ -1,1044 +1,335 @@
 
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
-import {
-  getTrains,
-  getTrainSchedule
-} from '../data/trains';
-
-import { useAuth } from '../context/AuthContext';
-
-const API_URL = 'https://railway-booking-backend-n1cx.onrender.com/api';
-
-const STEPS = [
-  'Validating Details',
-  'Processing Demo Payment',
-  'Saving Booking',
-  'Booking Confirmed'
-];
-
-// Illustrative fixed fares for this demo project.
-const DEMO_FARES = {
-  Sleeper: 350,
-  'AC 3 Tier': 750,
-  'AC 2 Tier': 1100,
-  'First Class': 1600
-};
-
-const getToday = () => {
-  const now = new Date();
-  const localDate = new Date(
-    now.getTime() - now.getTimezoneOffset() * 60000
-  );
-
-  return localDate.toISOString().slice(0, 10);
-};
-
-function formatTrain(item) {
-  return {
-    number: String(
-      item.trainNumber ||
-      item.train_number ||
-      item.number ||
-      ''
-    ),
-    name:
-      item.trainName ||
-      item.train_name ||
-      item.name ||
-      'Unknown Train',
-    from:
-      item.sourceName ||
-      item.source_name ||
-      item.from_station_name ||
-      item.source ||
-      item.from ||
-      item.source_code ||
-      item.source_station_code ||
-      '',
-    to:
-      item.destinationName ||
-      item.destination_name ||
-      item.to_station_name ||
-      item.destination ||
-      item.to ||
-      item.destination_code ||
-      item.destination_station_code ||
-      '',
-    original: item
-  };
-}
-
-function getScheduleData(response) {
-  let data = response?.data || response;
-
-  if (data?.data) {
-    data = data.data;
-  }
-
-  return data;
-}
-
-export default function BookTicket() {
+export default function BookingConfirmation() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const location = useLocation();
 
-  // Train states
-  const [trains, setTrains] = useState([]);
-  const [loadingTrains, setLoadingTrains] = useState(true);
-  const [trainError, setTrainError] = useState('');
+  let storedBooking = null;
 
-  const [trainNumber, setTrainNumber] = useState('');
-  const [journeyDate, setJourneyDate] = useState(getToday());
-
-  // Route states
-  const [route, setRoute] = useState({
-    from: '',
-    to: ''
-  });
-
-  const [loadingRoute, setLoadingRoute] = useState(false);
-
-  // Passenger states: at least one adult, maximum four passengers total.
-  const [passengerCounts, setPassengerCounts] = useState({
-    adults: 1,
-    children: 0
-  });
-  const [passengers, setPassengers] = useState([
-    { name: '', age: '', gender: '', type: 'adult' }
-  ]);
-  const [passenger, setPassenger] = useState({
-    phoneNumber: '',
-    seatClass: 'Sleeper'
-  });
-
-  // Payment and screen states
-  const [screen, setScreen] = useState('details');
-  const [paymentMethod, setPaymentMethod] = useState('UPI');
-
-  // Booking workflow
-  const [step, setStep] = useState(-1);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
-
-  const train = trains.find(
-    (item) => item.number === trainNumber
-  );
-
-  const totalPassengers = passengerCounts.adults + passengerCounts.children;
-  const demoFarePerPassenger = DEMO_FARES[passenger.seatClass] || 350;
-  const totalDemoFare = demoFarePerPassenger * totalPassengers;
-
-  function updatePassenger(field, value) {
-    setPassenger((previous) => ({
-      ...previous,
-      [field]: value
-    }));
-  }
-
-  function updatePassengerDetail(index, field, value) {
-    setPassengers((previous) =>
-      previous.map((item, itemIndex) =>
-        itemIndex === index ? { ...item, [field]: value } : item
-      )
+  try {
+    storedBooking = JSON.parse(
+      localStorage.getItem('latestBooking') || 'null'
     );
+  } catch {
+    storedBooking = null;
   }
 
-  function changePassengerCount(type, change) {
-    const key = type === 'adult' ? 'adults' : 'children';
-    const nextValue = passengerCounts[key] + change;
-    const nextTotal = totalPassengers + change;
+  const booking = location.state?.booking || storedBooking;
+  const payment = booking?.payment || {};
 
-    if (nextTotal > 4 || nextTotal < 1) return;
-    if (type === 'adult' && nextValue < 1) return;
-    if (nextValue < 0) return;
+  // Wallet balance returned by the backend after payment.
+  const walletBalance =
+    location.state?.walletBalance ??
+    booking?.walletBalance ??
+    booking?.wallet?.balance ??
+    null;
 
-    setPassengerCounts((current) => ({
-      ...current,
-      [key]: nextValue
-    }));
+  function formatDate(value) {
+    if (!value) return 'Not available';
 
-    setPassengers((currentPassengers) => {
-      if (change > 0) {
-        return [
-          ...currentPassengers,
-          { name: '', age: '', gender: '', type }
-        ];
-      }
+    const date = new Date(value);
 
-      let removeIndex = -1;
-      for (let i = currentPassengers.length - 1; i >= 0; i -= 1) {
-        if (currentPassengers[i].type === type) {
-          removeIndex = i;
-          break;
-        }
-      }
+    if (Number.isNaN(date.getTime())) {
+      return 'Not available';
+    }
 
-      return currentPassengers.filter((_, index) => index !== removeIndex);
+    return date.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC'
     });
   }
 
-  // Load train catalog
-  useEffect(() => {
-    let cancelled = false;
-
-    async function fetchTrains() {
-      try {
-        setLoadingTrains(true);
-        setTrainError('');
-
-        const response = await getTrains();
-
-        const records = Array.isArray(response)
-          ? response
-          : response?.results ||
-            response?.trains ||
-            response?.data?.results ||
-            response?.data ||
-            [];
-
-        if (!Array.isArray(records)) {
-          throw new Error('Invalid train catalog response.');
-        }
-
-        const formattedTrains = records
-          .map(formatTrain)
-          .filter((item) => item.number);
-
-        if (!formattedTrains.length) {
-          throw new Error(
-            'No trains were found in the train catalog.'
-          );
-        }
-
-        if (!cancelled) {
-          setTrains(formattedTrains);
-        }
-      } catch (error) {
-        console.error('Train loading error:', error);
-
-        if (!cancelled) {
-          setTrainError(
-            error.message || 'Unable to load trains.'
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingTrains(false);
-        }
-      }
+  function formatAmount(value) {
+    if (value === undefined || value === null) {
+      return 'Not available';
     }
 
-    fetchTrains();
-
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Load selected train route
-  useEffect(() => {
-    if (!trainNumber || !train) {
-      setRoute({ from: '', to: '' });
-      setLoadingRoute(false);
-      return;
-    }
-
-    let cancelled = false;
-
-    async function fetchRoute() {
-      setLoadingRoute(true);
-
-      setRoute({
-        from: train.from || '',
-        to: train.to || ''
-      });
-
-      try {
-        const response = await getTrainSchedule(trainNumber);
-
-        if (cancelled) return;
-
-        const schedule = getScheduleData(response);
-
-        const stops = Array.isArray(schedule?.stops)
-          ? schedule.stops
-          : Array.isArray(schedule?.schedule)
-            ? schedule.schedule
-            : Array.isArray(schedule?.data?.stops)
-              ? schedule.data.stops
-              : [];
-
-        const firstStop = stops[0] || {};
-        const lastStop = stops[stops.length - 1] || {};
-
-        const source =
-          schedule?.sourceName ||
-          schedule?.source_name ||
-          schedule?.source_station_name ||
-          schedule?.source ||
-          firstStop.stationName ||
-          firstStop.station_name ||
-          firstStop.name ||
-          train.from;
-
-        const destination =
-          schedule?.destinationName ||
-          schedule?.destination_name ||
-          schedule?.destination_station_name ||
-          schedule?.destination ||
-          lastStop.stationName ||
-          lastStop.station_name ||
-          lastStop.name ||
-          train.to;
-
-        setRoute({
-          from: source || 'Not available',
-          to: destination || 'Not available'
-        });
-      } catch (error) {
-        console.error('Schedule loading error:', error);
-
-        if (!cancelled) {
-          setRoute({
-            from: train.from || 'Not available',
-            to: train.to || 'Not available'
-          });
-        }
-      } finally {
-        if (!cancelled) {
-          setLoadingRoute(false);
-        }
-      }
-    }
-
-    fetchRoute();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [trainNumber, train]);
-
-  function handleTrainChange(e) {
-    setTrainNumber(e.target.value);
-    setStep(-1);
-    setMessage('');
+    return `₹${Number(value).toLocaleString('en-IN')}`;
   }
 
-  // Validate passenger details and open payment screen.
-  function startBooking(e) {
-    e.preventDefault();
+  if (!booking) {
+    return (
+      <section className="page narrow-page">
+        <div className="content-card">
+          <h1>Ticket Not Found</h1>
 
-    if (busy) return;
+          <p>
+            We could not find your booking details.
+            Please open your booking history and select a ticket.
+          </p>
 
-    setMessage('');
-
-    if (!user?.email) {
-      setMessage('Please log in before booking a train.');
-      return;
-    }
-
-    if (
-      !train ||
-      !passenger.phoneNumber.trim() ||
-      !journeyDate ||
-      passengers.length !== totalPassengers ||
-      totalPassengers < 1 ||
-      totalPassengers > 4
-    ) {
-      setMessage('Please complete all booking details. You can select up to 4 passengers.');
-      return;
-    }
-
-    if (loadingRoute) {
-      setMessage('Please wait while the train route loads.');
-      return;
-    }
-
-    if (
-      !route.from ||
-      !route.to ||
-      route.from === 'Not available' ||
-      route.to === 'Not available'
-    ) {
-      setMessage(
-        'Train route is unavailable. Please select the train again.'
-      );
-      return;
-    }
-
-    for (let index = 0; index < passengers.length; index += 1) {
-      const item = passengers[index];
-      const age = Number(item.age);
-
-      if (!item.name.trim() || !item.age || !item.gender) {
-        setMessage(`Please complete all details for Passenger ${index + 1}.`);
-        return;
-      }
-
-      if (!Number.isInteger(age) || age < 1 || age > 120) {
-        setMessage(`Enter a valid age for Passenger ${index + 1} (1–120).`);
-        return;
-      }
-
-      if (item.type === 'adult' && age < 12) {
-        setMessage(`Passenger ${index + 1} is selected as an adult. Adult age must be 12 or above.`);
-        return;
-      }
-
-      if (item.type === 'child' && age >= 12) {
-        setMessage(`Passenger ${index + 1} is selected as a child. Child age must be below 12.`);
-        return;
-      }
-
-      if (!['Male', 'Female'].includes(item.gender)) {
-        setMessage(`Please select a valid gender for Passenger ${index + 1}.`);
-        return;
-      }
-    }
-
-    const phoneNumber = passenger.phoneNumber.trim();
-
-    if (!/^[6-9]\d{9}$/.test(phoneNumber)) {
-      setMessage(
-        'Please enter a valid 10-digit Indian mobile number.'
-      );
-      return;
-    }
-
-    if (journeyDate < getToday()) {
-      setMessage('Journey date cannot be in the past.');
-      return;
-    }
-
-    setStep(-1);
-    setMessage('');
-    setScreen('payment');
+          <button
+            className="button primary"
+            onClick={() => navigate('/my-bookings')}
+          >
+            Go to My Bookings
+          </button>
+        </div>
+      </section>
+    );
   }
 
-  // Submit only after the user presses the demo payment button.
-  async function handleDemoPayment() {
-    if (busy) return;
+  const bookingReference =
+    booking.pnr ||
+    booking.bookingId ||
+    booking._id ||
+    'Not available';
 
-    if (!user?.email) {
-      setMessage('Please log in before making a demo booking.');
-      return;
-    }
+  const bookingStatus =
+    booking.bookingStatus ||
+    booking.status ||
+    'Demo Confirmed';
 
-    if (!['UPI', 'Card', 'Wallet'].includes(paymentMethod)) {
-      setMessage('Please select a valid demo payment method.');
-      return;
-    }
+  const passengers =
+    Array.isArray(booking.passengers) &&
+    booking.passengers.length > 0
+      ? booking.passengers
+      : [
+          {
+            name: booking.passengerName,
+            age: booking.passengerAge,
+            gender: booking.passengerGender,
+            type:
+              Number(booking.passengerAge) >= 12
+                ? 'adult'
+                : 'child'
+          }
+        ];
 
-    try {
-      setBusy(true);
-      setStep(0);
-      setMessage('Validating your booking details...');
+  const paymentMethod =
+    payment.method || booking.paymentMethod || 'Not available';
 
-      const primaryPassenger = passengers[0];
+  const paymentAmount =
+    payment.amount ?? booking.paymentAmount;
 
-      const bookingData = {
-        userName: user.name || primaryPassenger.name.trim(),
-        userEmail: user.email.trim().toLowerCase(),
+  const paymentStatus =
+    payment.status || 'Not available';
 
-        trainNumber: train.number,
-        trainName: train.name,
-
-        from: route.from,
-        to: route.to,
-
-        journeyDate,
-
-        // Legacy primary-passenger fields retained for API compatibility.
-        passengerName: primaryPassenger.name.trim(),
-        passengerAge: Number(primaryPassenger.age),
-        passengerGender: primaryPassenger.gender,
-
-        passengerCount: totalPassengers,
-        passengers: passengers.map((item) => ({
-          name: item.name.trim(),
-          age: Number(item.age),
-          gender: item.gender,
-          type: item.type
-        })),
-
-        phoneNumber: passenger.phoneNumber.trim(),
-        travelClass: passenger.seatClass,
-
-        paymentMethod,
-        paymentAmount: totalDemoFare
-      };
-
-      // Demo payment step
-      setStep(1);
-      setMessage('Processing your simulated demo payment...');
-
-      // Short visual delay for the demo experience.
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-
-      // Booking API call. The backend generates the demo transaction ID.
-      setStep(2);
-      setMessage('Saving your booking in MongoDB...');
-
-      const response = await fetch(`${API_URL}/bookings`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(bookingData)
-      });
-
-      const result = await response.json().catch(() => ({}));
-
-      if (!response.ok || !result.success || !result.booking) {
-        throw new Error(
-          result.message || 'Unable to complete your demo booking.'
-        );
-      }
-
-      const savedBooking = result.booking;
-
-      // Normalize data for the confirmation page.
-      const booking = {
-        ...savedBooking,
-
-        _id: savedBooking.bookingId || savedBooking._id,
-        bookingId: savedBooking.bookingId || savedBooking._id,
-
-        pnr: savedBooking.pnr,
-        status: savedBooking.status || savedBooking.bookingStatus,
-        bookingStatus:
-          savedBooking.bookingStatus || savedBooking.status,
-
-        userName: bookingData.userName,
-        userEmail: bookingData.userEmail,
-
-        passengerName: savedBooking.passengerName,
-        passengerAge: savedBooking.passengerAge,
-        passengerGender: savedBooking.passengerGender,
-        passengerCount: savedBooking.passengerCount || bookingData.passengerCount,
-        passengers: savedBooking.passengers || bookingData.passengers,
-
-        phoneNumber: savedBooking.phoneNumber,
-        travelClass: savedBooking.travelClass,
-
-        payment: savedBooking.payment
-      };
-
-      localStorage.setItem(
-        'latestBooking',
-        JSON.stringify(booking)
-      );
-
-      setStep(3);
-      setMessage('Demo payment successful. Your booking is confirmed!');
-
-      console.log('Demo booking successful:', booking);
-
-      navigate('/booking-confirmation', {
-        state: { booking }
-      });
-    } catch (error) {
-      console.error('Demo payment or booking error:', error);
-
-      setStep(-1);
-      setMessage(
-        error.message ||
-          'Demo payment failed. Please try again.'
-      );
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function backToDetails() {
-    if (busy) return;
-
-    setScreen('details');
-    setStep(-1);
-    setMessage('');
-  }
+  const transactionId =
+    payment.transactionId ||
+    booking.paymentTransactionId ||
+    'Not available';
 
   return (
     <section className="page narrow-page">
-      <p className="eyebrow">
-        BOOK YOUR JOURNEY
-      </p>
-
-      <h1>Railway Ticket Booking</h1>
-
-      <p className="lead">
-        Select your train, enter passenger details, review
-        your journey and complete the demo payment.
-      </p>
-
       <div className="content-card">
 
-        {loadingTrains ? (
-          <p>Loading demo trains...</p>
-        ) : trainError ? (
-          <div className="empty-state">
-            <strong>Unable to load trains.</strong>
+        {/* Confirmation Header */}
+        <div className="ticket-header">
+          <div className="ticket-success-icon">✓</div>
 
-            <p>{trainError}</p>
+          <p className="eyebrow">BOOKING CONFIRMATION</p>
 
-            <button
-              className="button secondary"
-              type="button"
-              onClick={() => window.location.reload()}
+          <h1>Booking Confirmed</h1>
+
+          <p className="lead">
+            Your demo booking details are displayed below.
+          </p>
+        </div>
+
+        {/* Booking Reference */}
+        <div className="ticket-reference">
+          <span>DEMO PNR / BOOKING REFERENCE</span>
+
+          <h2>{bookingReference}</h2>
+
+          <span className="ticket-status">
+            {bookingStatus}
+          </span>
+        </div>
+
+        {/* Journey Information */}
+        <div className="booking-summary">
+          <h2>Journey Information</h2>
+
+          <p>
+            <strong>Train Number:</strong>{' '}
+            {booking.trainNumber || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Train Name:</strong>{' '}
+            {booking.trainName || 'Not available'}
+          </p>
+
+          <p>
+            <strong>From:</strong>{' '}
+            {booking.from || 'Not available'}
+          </p>
+
+          <p>
+            <strong>To:</strong>{' '}
+            {booking.to || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Journey Date:</strong>{' '}
+            {formatDate(booking.journeyDate)}
+          </p>
+
+          <p>
+            <strong>Travel Class:</strong>{' '}
+            {booking.travelClass || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Booking Created:</strong>{' '}
+            {formatDate(booking.createdAt)}
+          </p>
+        </div>
+
+        {/* Passenger Information */}
+        <div className="booking-summary">
+          <h2>
+            Passenger Information ({passengers.length})
+          </h2>
+
+          {passengers.map((passenger, index) => (
+            <div
+              className="passenger-ticket-details"
+              key={passenger._id || index}
             >
-              Try Again
-            </button>
-          </div>
-        ) : screen === 'details' ? (
+              <h3>Passenger {index + 1}</h3>
 
-          <form
-            className="stack-form"
-            onSubmit={startBooking}
-          >
-            <h2>Passenger and Journey Details</h2>
-
-            {/* Logged-in user */}
-            <label>
-              Logged-in user
-
-              <input
-                className="field"
-                value={user?.email || 'Please log in'}
-                readOnly
-              />
-            </label>
-
-            {/* Train selection */}
-            <label>
-              Select train
-
-              <select
-                className="field"
-                required
-                value={trainNumber}
-                onChange={handleTrainChange}
-                disabled={busy}
-              >
-                <option value="">
-                  Choose a train
-                </option>
-
-                {trains.map((item) => (
-                  <option
-                    key={item.number}
-                    value={item.number}
-                  >
-                    {item.number} — {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            {/* Selected train details */}
-            {train && (
-              <div className="booking-summary">
-                <span>
-                  Train number: <b>{train.number}</b>
-                </span>
-
-                <span>
-                  Train name: <b>{train.name}</b>
-                </span>
-
-                <span>
-                  Route:{' '}
-                  <b>
-                    {loadingRoute
-                      ? 'Loading route...'
-                      : `${route.from || 'Not available'} → ${route.to || 'Not available'}`}
-                  </b>
-                </span>
-              </div>
-            )}
-
-            {/* Journey date */}
-            <label>
-              Journey date
-
-              <input
-                className="field"
-                type="date"
-                min={getToday()}
-                required
-                value={journeyDate}
-                onChange={(e) => setJourneyDate(e.target.value)}
-                disabled={busy}
-              />
-            </label>
-
-            {/* Passenger count selector */}
-            <div className="booking-summary">
-              <h3>Select Passengers</h3>
-              <p className="muted small">
-                Select adults and children separately. You can select up to 4 passengers in total.
+              <p>
+                <strong>Name:</strong>{' '}
+                {passenger.name || 'Not available'}
               </p>
 
-              <div className="passenger-count-row">
-                <div>
-                  <strong>Adults</strong>
-                  <small className="muted">Age 12 years and above</small>
-                </div>
-                <div className="passenger-counter">
-                  <button className="button secondary" type="button"
-                    onClick={() => changePassengerCount('adult', -1)}
-                    disabled={busy || passengerCounts.adults <= 1}
-                    aria-label="Remove adult">−</button>
-                  <strong>{passengerCounts.adults}</strong>
-                  <button className="button secondary" type="button"
-                    onClick={() => changePassengerCount('adult', 1)}
-                    disabled={busy || totalPassengers >= 4}
-                    aria-label="Add adult">+</button>
-                </div>
-              </div>
+              <p>
+                <strong>Age:</strong>{' '}
+                {passenger.age ?? 'Not available'}
+              </p>
 
-              <div className="passenger-count-row">
-                <div>
-                  <strong>Children</strong>
-                  <small className="muted">Below 12 years</small>
-                </div>
-                <div className="passenger-counter">
-                  <button className="button secondary" type="button"
-                    onClick={() => changePassengerCount('child', -1)}
-                    disabled={busy || passengerCounts.children <= 0}
-                    aria-label="Remove child">−</button>
-                  <strong>{passengerCounts.children}</strong>
-                  <button className="button secondary" type="button"
-                    onClick={() => changePassengerCount('child', 1)}
-                    disabled={busy || totalPassengers >= 4}
-                    aria-label="Add child">+</button>
-                </div>
-              </div>
+              <p>
+                <strong>Gender:</strong>{' '}
+                {passenger.gender || 'Not available'}
+              </p>
 
-              <div className="divider"></div>
-              <strong>Total passengers: {totalPassengers}/4</strong>
-              {totalPassengers === 4 ? (
-                <p className="muted small" role="status">
-                  Only 4 passengers can be selected. The maximum passenger limit has been reached.
-                </p>
-              ) : (
-                <p className="muted small">
-                  {4 - totalPassengers} passenger slot(s) available.
-                </p>
-              )}
+              <p>
+                <strong>Passenger Type:</strong>{' '}
+                {passenger.type
+                  ? passenger.type.charAt(0).toUpperCase() +
+                    passenger.type.slice(1)
+                  : 'Not available'}
+              </p>
             </div>
+          ))}
 
-            {/* Dynamic passenger details */}
-            {passengers.map((item, index) => (
-              <div className="booking-summary" key={`${item.type}-${index}`}>
-                <h3>
-                  Passenger {index + 1} — {item.type === 'adult' ? 'Adult' : 'Child'}
-                </h3>
-
-                <label>
-                  Full name
-                  <input className="field" type="text"
-                    placeholder="Enter passenger full name" required maxLength={100}
-                    value={item.name}
-                    onChange={(e) => updatePassengerDetail(index, 'name', e.target.value)}
-                    disabled={busy}
-                  />
-                </label>
-
-                <label>
-                  Age
-                  <input className="field" type="number"
-                    placeholder={item.type === 'adult' ? '12–120 years' : '1–11 years'}
-                    min={item.type === 'adult' ? '12' : '1'}
-                    max={item.type === 'adult' ? '120' : '11'}
-                    required value={item.age}
-                    onChange={(e) => updatePassengerDetail(index, 'age', e.target.value)}
-                    disabled={busy}
-                  />
-                </label>
-
-                <label>
-                  Gender
-                  <select className="field" required value={item.gender}
-                    onChange={(e) => updatePassengerDetail(index, 'gender', e.target.value)}
-                    disabled={busy}
-                  >
-                    <option value="">Select gender</option>
-                    <option value="Male">Male</option>
-                    <option value="Female">Female</option>
-                  </select>
-                </label>
-              </div>
-            ))}
-
-            {/* Mobile number */}
-            <label>
-              Mobile number
-
-              <input
-                className="field"
-                type="tel"
-                placeholder="Enter 10-digit mobile number"
-                inputMode="numeric"
-                pattern="[6-9][0-9]{9}"
-                maxLength={10}
-                minLength={10}
-                required
-                value={passenger.phoneNumber}
-                onChange={(e) =>
-                  updatePassenger(
-                    'phoneNumber',
-                    e.target.value.replace(/\D/g, '').slice(0, 10)
-                  )
-                }
-                disabled={busy}
-              />
-
-              <small className="muted">
-                Enter a valid 10-digit Indian mobile number.
-              </small>
-            </label>
-
-            {/* Seat class */}
-            <label>
-              Seat class
-
-              <select
-                className="field"
-                value={passenger.seatClass}
-                onChange={(e) =>
-                  updatePassenger('seatClass', e.target.value)
-                }
-                disabled={busy}
-              >
-                <option value="Sleeper">Sleeper</option>
-                <option value="AC 3 Tier">AC 3 Tier</option>
-                <option value="AC 2 Tier">AC 2 Tier</option>
-                <option value="First Class">First Class</option>
-              </select>
-            </label>
-
-            <div className="booking-summary">
-              <span>
-                Illustrative demo fare:{' '}
-                <b>₹{demoFarePerPassenger.toLocaleString('en-IN')} per passenger</b>
-              </span>
-              <small className="muted">
-                This is a sample project fare, not a live railway fare. The same demo fare is multiplied by each selected passenger.
-              </small>
-            </div>
-
-            <button
-              className="button primary full-width"
-              type="submit"
-              disabled={
-                !train ||
-                busy ||
-                !user?.email ||
-                loadingRoute
-              }
-            >
-              {loadingRoute
-                ? 'Loading Train Route...'
-                : 'Review Booking & Continue to Payment'}
-            </button>
-          </form>
-
-        ) : (
-
-          <div className="stack-form">
-            <h2>Review & Demo Payment</h2>
-
-            <p className="muted">
-              Check your journey details before continuing.
-            </p>
-
-            {/* Journey review */}
-            <div className="booking-summary">
-              <h3>Journey Summary</h3>
-
-              <span>
-                Train: <b>{train?.number} — {train?.name}</b>
-              </span>
-
-              <span>
-                From: <b>{route.from}</b>
-              </span>
-
-              <span>
-                To: <b>{route.to}</b>
-              </span>
-
-              <span>
-                Journey date: <b>{journeyDate}</b>
-              </span>
-
-              <span>
-                Class: <b>{passenger.seatClass}</b>
-              </span>
-            </div>
-
-            {/* Passenger review */}
-            <div className="booking-summary">
-              <h3>Passenger Details ({totalPassengers})</h3>
-
-              {passengers.map((item, index) => (
-                <div key={`review-${index}`}>
-                  <strong>
-                    Passenger {index + 1} ({item.type === 'adult' ? 'Adult' : 'Child'})
-                  </strong>
-                  <span>Name: <b>{item.name}</b></span>
-                  <span>Age: <b>{item.age}</b></span>
-                  <span>Gender: <b>{item.gender}</b></span>
-                </div>
-              ))}
-
-              <span>Contact mobile: <b>{passenger.phoneNumber}</b></span>
-            </div>
-
-            {/* Fare summary */}
-            <div className="booking-summary">
-              <h3>Fare Summary</h3>
-
-              <span>
-                Passenger count: <b>{totalPassengers}</b>
-              </span>
-
-              <span>
-                Demo fare per passenger: <b>₹{demoFarePerPassenger.toLocaleString('en-IN')}</b>
-              </span>
-
-              <span>
-                Demo service charge: <b>₹0</b>
-              </span>
-
-              <div className="divider"></div>
-
-              <h2>
-                Total: ₹{totalDemoFare.toLocaleString('en-IN')}
-              </h2>
-            </div>
-
-            {/* Payment method */}
-            <div className="stack-form">
-              <h3>Select Demo Payment Method</h3>
-
-              <label>
-                Payment method
-
-                <select
-                  className="field"
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  disabled={busy}
-                >
-                  <option value="UPI">UPI Demo</option>
-                  <option value="Card">Card Demo</option>
-                  <option value="Wallet">Wallet Demo</option>
-                </select>
-              </label>
-
-              <div className="booking-summary">
-                <strong>
-                  {paymentMethod} Payment
-                </strong>
-
-                {paymentMethod === 'UPI' && (
-                  <p className="muted">
-                    UPI is selected for this simulated payment.
-                    No UPI PIN or bank information is required.
-                  </p>
-                )}
-
-                {paymentMethod === 'Card' && (
-                  <p className="muted">
-                    Card is selected for this simulated payment.
-                    Do not enter real card details.
-                  </p>
-                )}
-
-                {paymentMethod === 'Wallet' && (
-                  <p className="muted">
-                    Wallet is selected for this simulated payment.
-                    No real wallet account is connected.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <button
-              className="button primary full-width"
-              type="button"
-              onClick={handleDemoPayment}
-              disabled={busy}
-            >
-              {busy
-                ? 'Processing Demo Payment...'
-                : `Pay ₹${totalDemoFare.toLocaleString('en-IN')} & Confirm Demo Booking`}
-            </button>
-
-            <button
-              className="button secondary full-width"
-              type="button"
-              onClick={backToDetails}
-              disabled={busy}
-            >
-              Back to Edit Details
-            </button>
-
-            <p className="muted small">
-              This is a simulated payment for a portfolio project.
-              No real money will be transferred.
-            </p>
-          </div>
-        )}
-
-        {/* Booking and payment workflow */}
-        {step >= 0 && (
-          <div className="workflow content-card">
-            <h2>Booking Workflow</h2>
-
-            <div className="workflow-steps">
-              {STEPS.map((label, index) => (
-                <div
-                  className={`workflow-step ${
-                    index < step
-                      ? 'complete'
-                      : index === step
-                        ? 'active'
-                        : ''
-                  }`}
-                  key={label}
-                >
-                  <span>
-                    {index < step ? '✓' : index + 1}
-                  </span>
-
-                  {label}
-                </div>
-              ))}
-            </div>
-
-            <p className="workflow-message">
-              {message}
-            </p>
-          </div>
-        )}
-
-        {/* Error messages */}
-        {step === -1 && message && (
-          <p className="workflow-message">
-            {message}
+          <p>
+            <strong>Total Passengers:</strong>{' '}
+            {passengers.length}
           </p>
-        )}
+
+          <p>
+            <strong>Phone Number:</strong>{' '}
+            {booking.phoneNumber || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Email:</strong>{' '}
+            {booking.userEmail ||
+              booking.email ||
+              'Not available'}
+          </p>
+
+          <p>
+            <strong>Email Confirmation:</strong>{' '}
+            {booking.emailSent === true ? 'Sent' : 'Not sent'}
+          </p>
+        </div>
+
+        {/* Payment Information */}
+        <div className="booking-summary">
+          <h2>Payment Information</h2>
+
+          <p>
+            <strong>Payment Method:</strong>{' '}
+            {paymentMethod}
+          </p>
+
+          <p>
+            <strong>Payment Amount:</strong>{' '}
+            {formatAmount(paymentAmount)}
+          </p>
+
+          <p>
+            <strong>Payment Status:</strong>{' '}
+            {paymentStatus === 'Paid' ||
+            paymentStatus === 'Demo Paid'
+              ? 'Demo Payment Successful'
+              : paymentStatus}
+          </p>
+
+          <p>
+            <strong>Transaction ID:</strong>{' '}
+            {transactionId}
+          </p>
+
+          <p>
+            <strong>Payment Date:</strong>{' '}
+            {formatDate(payment.paidAt)}
+          </p>
+
+          {/* Wallet Information */}
+          {paymentMethod === 'Wallet' && (
+            <div className="wallet-payment-details">
+              <h3>Wallet Payment Details</h3>
+
+              <p>
+                <strong>Payment Source:</strong>{' '}
+                Demo Wallet
+              </p>
+
+              <p>
+                <strong>Wallet Amount Deducted:</strong>{' '}
+                {formatAmount(paymentAmount)}
+              </p>
+
+              <p>
+                <strong>Remaining Wallet Balance:</strong>{' '}
+                {walletBalance !== null
+                  ? formatAmount(walletBalance)
+                  : 'Balance unavailable'}
+              </p>
+            </div>
+          )}
+        </div>
+
+        {/* Ticket Actions */}
+        <div className="ticket-actions">
+          <button
+            className="button primary full-width"
+            onClick={() => window.print()}
+          >
+            Print Ticket
+          </button>
+
+          <button
+            className="button secondary full-width"
+            onClick={() => navigate('/my-bookings')}
+          >
+            Back to My Bookings
+          </button>
+
+          <button
+            className="button secondary full-width"
+            onClick={() => navigate('/')}
+          >
+            Back to Home
+          </button>
+        </div>
       </div>
 
-      <p className="muted small">
-        This is a demo booking system. It saves demo booking
-        and payment records in MongoDB. It does not reserve
-        real railway seats, process real payments, or generate
-        an official Indian Railways PNR.
+      {/* Disclaimer */}
+      <p className="muted small ticket-disclaimer">
+        This is a demo booking document generated by
+        Where Is My Train. The PNR and payment transaction
+        are simulated. This is not an official Indian Railways
+        ticket, valid travel reservation, or payment receipt.
       </p>
     </section>
   );

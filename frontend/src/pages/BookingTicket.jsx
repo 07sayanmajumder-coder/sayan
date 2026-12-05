@@ -5,78 +5,77 @@ export default function BookingTicket() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  // Get booking from React Router state or localStorage.
-  let savedBooking = null;
+  let storedBooking = null;
 
   try {
-    savedBooking = JSON.parse(
+    storedBooking = JSON.parse(
       localStorage.getItem('latestBooking') || 'null'
     );
-  } catch (error) {
-    console.error('Unable to read saved booking:', error);
+  } catch {
+    storedBooking = null;
   }
 
-  const booking = location.state?.booking || savedBooking;
+  const booking = location.state?.booking || storedBooking;
+  const payment = booking?.payment || {};
 
-  // Handle missing booking.
+  function formatDate(value) {
+    if (!value) return 'Not available';
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+      return 'Not available';
+    }
+
+    return date.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC'
+    });
+  }
+
+  function formatAmount(value) {
+    if (value === undefined || value === null) {
+      return 'Not available';
+    }
+
+    return `₹${Number(value).toLocaleString('en-IN')}`;
+  }
+
   if (!booking) {
     return (
       <section className="page narrow-page">
         <div className="content-card">
-          <h1>Booking Not Found</h1>
+          <h1>Ticket Not Found</h1>
 
           <p>
             We could not find your booking details.
-            Please open My Bookings and select an existing ticket.
+            Please open your booking history and select a ticket.
           </p>
 
           <button
             className="button primary"
             onClick={() => navigate('/my-bookings')}
           >
-            My Bookings
+            Go to My Bookings
           </button>
         </div>
       </section>
     );
   }
 
-  // Booking reference.
-  const reference =
+  const bookingReference =
     booking.pnr ||
     booking.bookingId ||
     booking._id ||
-    'N/A';
+    'Not available';
 
-  // Payment information.
-  const payment = booking.payment || {};
+  const bookingStatus =
+    booking.bookingStatus ||
+    booking.status ||
+    'Demo Confirmed';
 
-  const paymentAmount =
-    payment.amount ??
-    booking.paymentAmount ??
-    0;
-
-  const paymentMethod =
-    payment.method ||
-    booking.paymentMethod ||
-    'Demo Payment';
-
-  const paymentStatus =
-    payment.status ||
-    'Successful';
-
-  // Format journey date safely.
-  const formattedDate = booking.journeyDate
-    ? new Date(
-        `${String(booking.journeyDate).slice(0, 10)}T00:00:00`
-      ).toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'long',
-        year: 'numeric'
-      })
-    : 'N/A';
-
-  // Support both new multi-passenger and older single-passenger bookings.
   const passengers =
     Array.isArray(booking.passengers) &&
     booking.passengers.length > 0
@@ -93,181 +92,229 @@ export default function BookingTicket() {
           }
         ];
 
+  const paymentMethod =
+    payment.method ||
+    booking.paymentMethod ||
+    'Not available';
+
+  const paymentAmount =
+    payment.amount ??
+    booking.paymentAmount;
+
+  const paymentStatus =
+    payment.status || 'Not available';
+
+  const walletTransactionId =
+    booking.walletTransactionId ||
+    booking.walletTransaction?.transactionId ||
+    null;
+
+  const remainingWalletBalance =
+    booking.walletBalance;
+
   return (
     <section className="page narrow-page">
       <div className="content-card">
 
-        {/* Confirmation Header */}
-        <div className="booking-summary">
-          <h1>Booking Confirmed!</h1>
+        <div className="ticket-header">
+          <div className="ticket-success-icon">✓</div>
 
-          <p className="muted">
-            Your demo railway booking has been successfully saved.
+          <p className="eyebrow">
+            BOOKING CONFIRMATION
           </p>
 
-          <span>
-            Booking Status:{' '}
-            <b>
-              {booking.bookingStatus ||
-                booking.status ||
-                'Booked'}
-            </b>
-          </span>
+          <h1>Booking Confirmed</h1>
 
-          <span>
-            Booking Reference:{' '}
-            <b>{reference}</b>
-          </span>
-
-          <span>
-            Total Passengers:{' '}
-            <b>{passengers.length}</b>
-          </span>
+          <p className="lead">
+            Your demo booking details are displayed below.
+          </p>
         </div>
 
-        {/* Train Details */}
-        <h2>Train Details</h2>
+        <div className="ticket-reference">
+          <span>DEMO PNR / BOOKING REFERENCE</span>
+
+          <h2>{bookingReference}</h2>
+
+          <span className="ticket-status">
+            {bookingStatus}
+          </span>
+        </div>
 
         <div className="booking-summary">
-          <span>
-            Train Number:{' '}
-            <b>{booking.trainNumber || 'N/A'}</b>
-          </span>
+          <h2>Journey Information</h2>
 
-          <span>
-            Train Name:{' '}
-            <b>{booking.trainName || 'N/A'}</b>
-          </span>
+          <p>
+            <strong>Train Number:</strong>{' '}
+            {booking.trainNumber || 'Not available'}
+          </p>
 
-          <span>
-            From:{' '}
-            <b>{booking.from || 'N/A'}</b>
-          </span>
+          <p>
+            <strong>Train Name:</strong>{' '}
+            {booking.trainName || 'Not available'}
+          </p>
 
-          <span>
-            To:{' '}
-            <b>{booking.to || 'N/A'}</b>
-          </span>
+          <p>
+            <strong>From:</strong>{' '}
+            {booking.from || 'Not available'}
+          </p>
 
-          <span>
-            Journey Date:{' '}
-            <b>{formattedDate}</b>
-          </span>
+          <p>
+            <strong>To:</strong>{' '}
+            {booking.to || 'Not available'}
+          </p>
 
-          <span>
-            Travel Class:{' '}
-            <b>{booking.travelClass || 'N/A'}</b>
-          </span>
+          <p>
+            <strong>Journey Date:</strong>{' '}
+            {formatDate(booking.journeyDate)}
+          </p>
+
+          <p>
+            <strong>Travel Class:</strong>{' '}
+            {booking.travelClass || 'Not available'}
+          </p>
+
+          <p>
+            <strong>Booking Created:</strong>{' '}
+            {formatDate(booking.createdAt)}
+          </p>
         </div>
 
-        {/* Passenger Details */}
-        <h2>Passenger Details ({passengers.length})</h2>
+        <div className="booking-summary">
+          <h2>
+            Passenger Information ({passengers.length})
+          </h2>
 
-        {passengers.map((passenger, index) => (
-          <div
-            className="booking-summary"
-            key={passenger._id || index}
-          >
-            <h3>Passenger {index + 1}</h3>
+          {passengers.map((passenger, index) => (
+            <div
+              className="passenger-ticket-details"
+              key={passenger._id || index}
+            >
+              <h3>Passenger {index + 1}</h3>
 
-            <span>
-              Name:{' '}
-              <b>{passenger.name || 'N/A'}</b>
-            </span>
+              <p>
+                <strong>Name:</strong>{' '}
+                {passenger.name || 'Not available'}
+              </p>
 
-            <span>
-              Age:{' '}
-              <b>{passenger.age ?? 'N/A'}</b>
-            </span>
+              <p>
+                <strong>Age:</strong>{' '}
+                {passenger.age ?? 'Not available'}
+              </p>
 
-            <span>
-              Gender:{' '}
-              <b>{passenger.gender || 'N/A'}</b>
-            </span>
+              <p>
+                <strong>Gender:</strong>{' '}
+                {passenger.gender || 'Not available'}
+              </p>
 
-            <span>
-              Passenger Type:{' '}
-              <b>
+              <p>
+                <strong>Passenger Type:</strong>{' '}
                 {passenger.type
                   ? passenger.type.charAt(0).toUpperCase() +
                     passenger.type.slice(1)
-                  : 'N/A'}
-              </b>
-            </span>
-          </div>
-        ))}
+                  : 'Not available'}
+              </p>
+            </div>
+          ))}
 
-        {/* Contact Details */}
-        <h2>Contact Details</h2>
+          <p>
+            <strong>Total Passengers:</strong>{' '}
+            {passengers.length}
+          </p>
 
-        <div className="booking-summary">
-          <span>
-            Mobile Number:{' '}
-            <b>{booking.phoneNumber || 'N/A'}</b>
-          </span>
+          <p>
+            <strong>Phone Number:</strong>{' '}
+            {booking.phoneNumber || 'Not available'}
+          </p>
 
-          <span>
-            Email:{' '}
-            <b>
-              {booking.userEmail ||
-                booking.email ||
-                'N/A'}
-            </b>
-          </span>
+          <p>
+            <strong>Email:</strong>{' '}
+            {booking.userEmail ||
+              booking.email ||
+              'Not available'}
+          </p>
+
+          <p>
+            <strong>Email Confirmation:</strong>{' '}
+            {booking.emailSent === true ? 'Sent' : 'Not sent'}
+          </p>
         </div>
 
-        {/* Payment Details */}
-        <h2>Payment Details</h2>
-
         <div className="booking-summary">
-          <span>
-            Payment Method:{' '}
-            <b>{paymentMethod}</b>
-          </span>
+          <h2>Payment Information</h2>
 
-          <span>
-            Payment Amount:{' '}
-            <b>
-              ₹{Number(paymentAmount).toLocaleString('en-IN')}
-            </b>
-          </span>
+          <p>
+            <strong>Payment Method:</strong>{' '}
+            {paymentMethod}
+          </p>
 
-          <span>
-            Payment Status:{' '}
-            <b>{paymentStatus}</b>
-          </span>
+          <p>
+            <strong>Payment Amount:</strong>{' '}
+            {formatAmount(paymentAmount)}
+          </p>
 
-          <span>
-            Transaction ID:{' '}
-            <b>
-              {payment.transactionId ||
-                booking.transactionId ||
-                'N/A'}
-            </b>
-          </span>
+          <p>
+            <strong>Payment Status:</strong>{' '}
+            {paymentStatus === 'Paid' ||
+            paymentStatus === 'Demo Paid'
+              ? 'Demo Payment Successful'
+              : paymentStatus}
+          </p>
+
+          <p>
+            <strong>Transaction ID:</strong>{' '}
+            {payment.transactionId ||
+              booking.transactionId ||
+              'Not available'}
+          </p>
+
+          <p>
+            <strong>Payment Date:</strong>{' '}
+            {formatDate(payment.paidAt)}
+          </p>
+
+          {paymentMethod === 'Wallet' && (
+            <>
+              <div className="divider"></div>
+
+              <h3>Wallet Payment Details</h3>
+
+              <p>
+                <strong>Wallet Transaction ID:</strong>{' '}
+                {walletTransactionId || 'Not returned by server'}
+              </p>
+
+              <p>
+                <strong>Remaining Wallet Balance:</strong>{' '}
+                {remainingWalletBalance !== undefined &&
+                remainingWalletBalance !== null
+                  ? formatAmount(remainingWalletBalance)
+                  : 'Not available'}
+              </p>
+
+              <p className="muted small">
+                This wallet payment is part of the demo payment system.
+              </p>
+            </>
+          )}
         </div>
 
-        {/* Ticket Actions */}
-        <div className="button-group">
+        <div className="ticket-actions">
           <button
-            className="button primary"
-            type="button"
+            className="button primary full-width"
             onClick={() => window.print()}
           >
             Print Ticket
           </button>
 
           <button
-            className="button secondary"
-            type="button"
+            className="button secondary full-width"
             onClick={() => navigate('/my-bookings')}
           >
-            My Bookings
+            Back to My Bookings
           </button>
 
           <button
-            className="button secondary"
-            type="button"
+            className="button secondary full-width"
             onClick={() => navigate('/')}
           >
             Back to Home
@@ -275,11 +322,11 @@ export default function BookingTicket() {
         </div>
       </div>
 
-      <p className="muted small">
-        This is a demo booking confirmation.
-        No real railway seat has been reserved,
-        no real payment has been processed, and
-        this is not an official Indian Railways PNR.
+      <p className="muted small ticket-disclaimer">
+        This is a demo booking document generated by
+        Where Is My Train. The PNR and payment transaction
+        are simulated. This is not an official Indian Railways
+        ticket, valid travel reservation, or payment receipt.
       </p>
     </section>
   );
