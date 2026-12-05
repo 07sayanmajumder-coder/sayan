@@ -76,14 +76,29 @@ export default function BookingTicket() {
     booking.status ||
     'Demo Confirmed';
 
+  // Support multiple passengers and older single-passenger bookings.
+  const passengers =
+    Array.isArray(booking.passengers) &&
+    booking.passengers.length > 0
+      ? booking.passengers
+      : [
+          {
+            name: booking.passengerName,
+            age: booking.passengerAge,
+            gender: booking.passengerGender,
+            type:
+              Number(booking.passengerAge) >= 12
+                ? 'adult'
+                : 'child'
+          }
+        ];
+
   return (
     <section className="page narrow-page">
-
       <div className="content-card">
 
         {/* Confirmation Header */}
         <div className="ticket-header">
-
           <div className="ticket-success-icon">
             ✓
           </div>
@@ -97,12 +112,10 @@ export default function BookingTicket() {
           <p className="lead">
             Your demo booking details are displayed below.
           </p>
-
         </div>
 
         {/* Booking Reference */}
         <div className="ticket-reference">
-
           <span>DEMO PNR / BOOKING REFERENCE</span>
 
           <h2>{bookingReference}</h2>
@@ -110,12 +123,10 @@ export default function BookingTicket() {
           <span className="ticket-status">
             {bookingStatus}
           </span>
-
         </div>
 
         {/* Journey Information */}
         <div className="booking-summary">
-
           <h2>Journey Information</h2>
 
           <p>
@@ -152,27 +163,49 @@ export default function BookingTicket() {
             <strong>Booking Created:</strong>{' '}
             {formatDate(booking.createdAt)}
           </p>
-
         </div>
 
         {/* Passenger Information */}
         <div className="booking-summary">
+          <h2>
+            Passenger Information ({passengers.length})
+          </h2>
 
-          <h2>Passenger Information</h2>
+          {passengers.map((passenger, index) => (
+            <div
+              className="passenger-ticket-details"
+              key={passenger._id || index}
+            >
+              <h3>Passenger {index + 1}</h3>
+
+              <p>
+                <strong>Name:</strong>{' '}
+                {passenger.name || 'Not available'}
+              </p>
+
+              <p>
+                <strong>Age:</strong>{' '}
+                {passenger.age ?? 'Not available'}
+              </p>
+
+              <p>
+                <strong>Gender:</strong>{' '}
+                {passenger.gender || 'Not available'}
+              </p>
+
+              <p>
+                <strong>Passenger Type:</strong>{' '}
+                {passenger.type
+                  ? passenger.type.charAt(0).toUpperCase() +
+                    passenger.type.slice(1)
+                  : 'Not available'}
+              </p>
+            </div>
+          ))}
 
           <p>
-            <strong>Passenger Name:</strong>{' '}
-            {booking.passengerName || 'Not available'}
-          </p>
-
-          <p>
-            <strong>Age:</strong>{' '}
-            {booking.passengerAge ?? 'Not available'}
-          </p>
-
-          <p>
-            <strong>Gender:</strong>{' '}
-            {booking.passengerGender || 'Not available'}
+            <strong>Total Passengers:</strong>{' '}
+            {passengers.length}
           </p>
 
           <p>
@@ -182,19 +215,19 @@ export default function BookingTicket() {
 
           <p>
             <strong>Email:</strong>{' '}
-            {booking.userEmail || booking.email || 'Not available'}
+            {booking.userEmail ||
+              booking.email ||
+              'Not available'}
           </p>
 
           <p>
             <strong>Email Confirmation:</strong>{' '}
             {booking.emailSent === true ? 'Sent' : 'Not sent'}
           </p>
-
         </div>
 
         {/* Payment Information */}
         <div className="booking-summary">
-
           <h2>Payment Information</h2>
 
           <p>
@@ -209,11 +242,10 @@ export default function BookingTicket() {
 
           <p>
             <strong>Payment Status:</strong>{' '}
-            {payment.status === 'Paid'
+            {payment.status === 'Paid' ||
+            payment.status === 'Demo Paid'
               ? 'Demo Payment Successful'
-              : payment.status === 'Demo Paid'
-                ? 'Demo Payment Successful'
-                : payment.status || 'Not available'}
+              : payment.status || 'Not available'}
           </p>
 
           <p>
@@ -225,12 +257,10 @@ export default function BookingTicket() {
             <strong>Payment Date:</strong>{' '}
             {formatDate(payment.paidAt)}
           </p>
-
         </div>
 
         {/* Ticket Actions */}
         <div className="ticket-actions">
-
           <button
             className="button primary full-width"
             onClick={() => window.print()}
@@ -251,9 +281,7 @@ export default function BookingTicket() {
           >
             Back to Home
           </button>
-
         </div>
-
       </div>
 
       {/* Disclaimer */}
@@ -263,7 +291,6 @@ export default function BookingTicket() {
         are simulated. This is not an official Indian Railways
         ticket, valid travel reservation, or payment receipt.
       </p>
-
     </section>
   );
 }

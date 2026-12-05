@@ -71,7 +71,7 @@ export default function MyBookings() {
     }
   }, [user?.email]);
 
-  // Load bookings on page open and when returning to this page
+  // Load bookings on page open and when returning
   useEffect(() => {
     fetchBookings();
   }, [fetchBookings, location.key]);
@@ -103,10 +103,33 @@ export default function MyBookings() {
     return `₹${Number(amount).toLocaleString('en-IN')}`;
   }
 
+  // Get all passengers or support old bookings
+  function getPassengers(booking) {
+    if (
+      Array.isArray(booking.passengers) &&
+      booking.passengers.length > 0
+    ) {
+      return booking.passengers;
+    }
+
+    // Backward compatibility for old bookings
+    return [
+      {
+        name: booking.passengerName,
+        age: booking.passengerAge,
+        gender: booking.passengerGender,
+        type:
+          Number(booking.passengerAge) >= 12
+            ? 'adult'
+            : 'child'
+      }
+    ];
+  }
+
   // Delete one booking
   async function deleteBooking(booking) {
     const confirmed = window.confirm(
-      `Are you sure you want to delete booking ${booking.pnr}?`
+      `Are you sure you want to delete booking ${booking.pnr || booking._id}?`
     );
 
     if (!confirmed) return;
@@ -367,6 +390,7 @@ export default function MyBookings() {
             {bookings.map((booking) => {
 
               const payment = booking.payment || {};
+              const passengers = getPassengers(booking);
 
               return (
                 <article
@@ -432,21 +456,49 @@ export default function MyBookings() {
                   {/* Passenger Details */}
                   <div className="booking-summary">
 
-                    <h3>Passenger Information</h3>
+                    <h3>
+                      Passenger Information ({passengers.length})
+                    </h3>
+
+                    {passengers.map((passenger, index) => (
+
+                      <div
+                        className="passenger-ticket-details"
+                        key={passenger._id || index}
+                      >
+
+                        <h4>Passenger {index + 1}</h4>
+
+                        <p>
+                          <strong>Name:</strong>{' '}
+                          {passenger.name || 'Not available'}
+                        </p>
+
+                        <p>
+                          <strong>Age:</strong>{' '}
+                          {passenger.age ?? 'Not available'}
+                        </p>
+
+                        <p>
+                          <strong>Gender:</strong>{' '}
+                          {passenger.gender || 'Not available'}
+                        </p>
+
+                        <p>
+                          <strong>Passenger Type:</strong>{' '}
+                          {passenger.type
+                            ? passenger.type.charAt(0).toUpperCase() +
+                              passenger.type.slice(1)
+                            : 'Not available'}
+                        </p>
+
+                      </div>
+
+                    ))}
 
                     <p>
-                      <strong>Name:</strong>{' '}
-                      {booking.passengerName || 'Not available'}
-                    </p>
-
-                    <p>
-                      <strong>Age:</strong>{' '}
-                      {booking.passengerAge ?? 'Not available'}
-                    </p>
-
-                    <p>
-                      <strong>Gender:</strong>{' '}
-                      {booking.passengerGender || 'Not available'}
+                      <strong>Total Passengers:</strong>{' '}
+                      {passengers.length}
                     </p>
 
                     <p>
@@ -456,7 +508,7 @@ export default function MyBookings() {
 
                     <p>
                       <strong>Email:</strong>{' '}
-                      {booking.userEmail || 'Not available'}
+                      {booking.userEmail || booking.email || 'Not available'}
                     </p>
 
                   </div>
@@ -478,7 +530,8 @@ export default function MyBookings() {
 
                     <p>
                       <strong>Payment Status:</strong>{' '}
-                      {payment.status === 'Demo Paid'
+                      {payment.status === 'Paid' ||
+                      payment.status === 'Demo Paid'
                         ? 'Demo Payment Successful'
                         : payment.status || 'Not available'}
                     </p>

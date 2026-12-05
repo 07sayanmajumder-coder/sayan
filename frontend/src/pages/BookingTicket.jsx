@@ -76,9 +76,25 @@ export default function BookingTicket() {
       })
     : 'N/A';
 
+  // Support both new multi-passenger and older single-passenger bookings.
+  const passengers =
+    Array.isArray(booking.passengers) &&
+    booking.passengers.length > 0
+      ? booking.passengers
+      : [
+          {
+            name: booking.passengerName,
+            age: booking.passengerAge,
+            gender: booking.passengerGender,
+            type:
+              Number(booking.passengerAge) >= 12
+                ? 'adult'
+                : 'child'
+          }
+        ];
+
   return (
     <section className="page narrow-page">
-
       <div className="content-card">
 
         {/* Confirmation Header */}
@@ -102,13 +118,17 @@ export default function BookingTicket() {
             Booking Reference:{' '}
             <b>{reference}</b>
           </span>
+
+          <span>
+            Total Passengers:{' '}
+            <b>{passengers.length}</b>
+          </span>
         </div>
 
         {/* Train Details */}
         <h2>Train Details</h2>
 
         <div className="booking-summary">
-
           <span>
             Train Number:{' '}
             <b>{booking.trainNumber || 'N/A'}</b>
@@ -138,29 +158,49 @@ export default function BookingTicket() {
             Travel Class:{' '}
             <b>{booking.travelClass || 'N/A'}</b>
           </span>
-
         </div>
 
         {/* Passenger Details */}
-        <h2>Passenger Details</h2>
+        <h2>Passenger Details ({passengers.length})</h2>
+
+        {passengers.map((passenger, index) => (
+          <div
+            className="booking-summary"
+            key={passenger._id || index}
+          >
+            <h3>Passenger {index + 1}</h3>
+
+            <span>
+              Name:{' '}
+              <b>{passenger.name || 'N/A'}</b>
+            </span>
+
+            <span>
+              Age:{' '}
+              <b>{passenger.age ?? 'N/A'}</b>
+            </span>
+
+            <span>
+              Gender:{' '}
+              <b>{passenger.gender || 'N/A'}</b>
+            </span>
+
+            <span>
+              Passenger Type:{' '}
+              <b>
+                {passenger.type
+                  ? passenger.type.charAt(0).toUpperCase() +
+                    passenger.type.slice(1)
+                  : 'N/A'}
+              </b>
+            </span>
+          </div>
+        ))}
+
+        {/* Contact Details */}
+        <h2>Contact Details</h2>
 
         <div className="booking-summary">
-
-          <span>
-            Passenger Name:{' '}
-            <b>{booking.passengerName || 'N/A'}</b>
-          </span>
-
-          <span>
-            Age:{' '}
-            <b>{booking.passengerAge ?? 'N/A'}</b>
-          </span>
-
-          <span>
-            Gender:{' '}
-            <b>{booking.passengerGender || 'N/A'}</b>
-          </span>
-
           <span>
             Mobile Number:{' '}
             <b>{booking.phoneNumber || 'N/A'}</b>
@@ -174,14 +214,12 @@ export default function BookingTicket() {
                 'N/A'}
             </b>
           </span>
-
         </div>
 
         {/* Payment Details */}
         <h2>Payment Details</h2>
 
         <div className="booking-summary">
-
           <span>
             Payment Method:{' '}
             <b>{paymentMethod}</b>
@@ -207,12 +245,10 @@ export default function BookingTicket() {
                 'N/A'}
             </b>
           </span>
-
         </div>
 
         {/* Ticket Actions */}
         <div className="button-group">
-
           <button
             className="button primary"
             type="button"
@@ -236,9 +272,7 @@ export default function BookingTicket() {
           >
             Back to Home
           </button>
-
         </div>
-
       </div>
 
       <p className="muted small">
@@ -247,7 +281,6 @@ export default function BookingTicket() {
         no real payment has been processed, and
         this is not an official Indian Railways PNR.
       </p>
-
     </section>
   );
 }

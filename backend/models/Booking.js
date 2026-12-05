@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import crypto from "crypto";
 
@@ -8,15 +9,23 @@ const passengerSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+
     age: {
       type: Number,
       required: true,
       min: 1,
       max: 120
     },
+
     gender: {
       type: String,
       enum: ["Male", "Female"],
+      required: true
+    },
+
+    type: {
+      type: String,
+      enum: ["adult", "child"],
       required: true
     }
   },
@@ -30,21 +39,25 @@ const paymentSchema = new mongoose.Schema(
       enum: ["UPI", "Card", "Wallet"],
       required: true
     },
+
     transactionId: {
       type: String,
       required: true,
       trim: true
     },
+
     amount: {
       type: Number,
       required: true,
       min: 0
     },
+
     status: {
       type: String,
       enum: ["Pending", "Paid", "Failed"],
       default: "Pending"
     },
+
     paidAt: {
       type: Date,
       default: null
@@ -107,6 +120,7 @@ const bookingSchema = new mongoose.Schema(
       required: true
     },
 
+    // First passenger fields retained for backward compatibility
     passengerName: {
       type: String,
       required: true,
@@ -128,12 +142,26 @@ const bookingSchema = new mongoose.Schema(
 
     passengerCount: {
       type: Number,
+      required: true,
+      min: 1,
+      max: 4,
       default: 1
     },
 
     passengers: {
       type: [passengerSchema],
-      default: []
+      required: true,
+      validate: {
+        validator: function (passengers) {
+          return (
+            passengers.length >= 1 &&
+            passengers.length <= 4 &&
+            passengers.length === this.passengerCount
+          );
+        },
+        message:
+          "A booking must contain between 1 and 4 passengers, matching passengerCount."
+      }
     },
 
     travelClass: {

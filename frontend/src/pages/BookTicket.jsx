@@ -100,11 +100,15 @@ export default function BookTicket() {
 
   const [loadingRoute, setLoadingRoute] = useState(false);
 
-  // Passenger states
+  // Passenger states: at least one adult, maximum four passengers total.
+  const [passengerCounts, setPassengerCounts] = useState({
+    adults: 1,
+    children: 0
+  });
+  const [passengers, setPassengers] = useState([
+    { name: '', age: '', gender: '', type: 'adult' }
+  ]);
   const [passenger, setPassenger] = useState({
-    name: '',
-    age: '',
-    gender: '',
     phoneNumber: '',
     seatClass: 'Sleeper'
   });
@@ -122,13 +126,57 @@ export default function BookTicket() {
     (item) => item.number === trainNumber
   );
 
-  const demoFare = DEMO_FARES[passenger.seatClass] || 350;
+  const totalPassengers = passengerCounts.adults + passengerCounts.children;
+  const demoFarePerPassenger = DEMO_FARES[passenger.seatClass] || 350;
+  const totalDemoFare = demoFarePerPassenger * totalPassengers;
 
   function updatePassenger(field, value) {
     setPassenger((previous) => ({
       ...previous,
       [field]: value
     }));
+  }
+
+  function updatePassengerDetail(index, field, value) {
+    setPassengers((previous) =>
+      previous.map((item, itemIndex) =>
+        itemIndex === index ? { ...item, [field]: value } : item
+      )
+    );
+  }
+
+  function changePassengerCount(type, change) {
+    const key = type === 'adult' ? 'adults' : 'children';
+    const nextValue = passengerCounts[key] + change;
+    const nextTotal = totalPassengers + change;
+
+    if (nextTotal > 4 || nextTotal < 1) return;
+    if (type === 'adult' && nextValue < 1) return;
+    if (nextValue < 0) return;
+
+    setPassengerCounts((current) => ({
+      ...current,
+      [key]: nextValue
+    }));
+
+    setPassengers((currentPassengers) => {
+      if (change > 0) {
+        return [
+          ...currentPassengers,
+          { name: '', age: '', gender: '', type }
+        ];
+      }
+
+      let removeIndex = -1;
+      for (let i = currentPassengers.length - 1; i >= 0; i -= 1) {
+        if (currentPassengers[i].type === type) {
+          removeIndex = i;
+          break;
+        }
+      }
+
+      return currentPassengers.filter((_, index) => index !== removeIndex);
+    });
   }
 
   // Load train catalog
@@ -293,13 +341,13 @@ export default function BookTicket() {
 
     if (
       !train ||
-      !passenger.name.trim() ||
-      !passenger.age ||
-      !passenger.gender ||
       !passenger.phoneNumber.trim() ||
-      !journeyDate
+      !journeyDate ||
+      passengers.length !== totalPassengers ||
+      totalPassengers < 1 ||
+      totalPassengers > 4
     ) {
-      setMessage('Please complete all booking details.');
+      setMessage('Please complete all booking details. You can select up to 4 passengers.');
       return;
     }
 
@@ -320,11 +368,34 @@ export default function BookTicket() {
       return;
     }
 
-    const age = Number(passenger.age);
+    for (let index = 0; index < passengers.length; index += 1) {
+      const item = passengers[index];
+      const age = Number(item.age);
 
-    if (!Number.isInteger(age) || age < 1 || age > 120) {
-      setMessage('Passenger age must be between 1 and 120.');
-      return;
+      if (!item.name.trim() || !item.age || !item.gender) {
+        setMessage(`Please complete all details for Passenger ${index + 1}.`);
+        return;
+      }
+
+      if (!Number.isInteger(age) || age < 1 || age > 120) {
+        setMessage(`Enter a valid age for Passenger ${index + 1} (1–120).`);
+        return;
+      }
+
+      if (item.type === 'adult' && age < 12) {
+        setMessage(`Passenger ${index + 1} is selected as an adult. Adult age must be 12 or above.`);
+        return;
+      }
+
+      if (item.type === 'child' && age >= 12) {
+        setMessage(`Passenger ${index + 1} is selected as a child. Child age must be below 12.`);
+        return;
+      }
+
+      if (!['Male', 'Female'].includes(item.gender)) {
+        setMessage(`Please select a valid gender for Passenger ${index + 1}.`);
+        return;
+      }
     }
 
     const phoneNumber = passenger.phoneNumber.trim();
@@ -333,11 +404,6 @@ export default function BookTicket() {
       setMessage(
         'Please enter a valid 10-digit Indian mobile number.'
       );
-      return;
-    }
-
-    if (!['Male', 'Female'].includes(passenger.gender)) {
-      setMessage('Please select a valid gender.');
       return;
     }
 
@@ -370,10 +436,10 @@ export default function BookTicket() {
       setStep(0);
       setMessage('Validating your booking details...');
 
-      const age = Number(passenger.age);
+      const primaryPassenger = passengers[0];
 
       const bookingData = {
-        userName: user.name || passenger.name.trim(),
+        userName: user.name || primaryPassenger.name.trim(),
         userEmail: user.email.trim().toLowerCase(),
 
         trainNumber: train.number,
@@ -384,15 +450,24 @@ export default function BookTicket() {
 
         journeyDate,
 
-        passengerName: passenger.name.trim(),
-        passengerAge: age,
-        passengerGender: passenger.gender,
+        // Legacy primary-passenger fields retained for API compatibility.
+        passengerName: primaryPassenger.name.trim(),
+        passengerAge: Number(primaryPassenger.age),
+        passengerGender: primaryPassenger.gender,
+
+        passengerCount: totalPassengers,
+        passengers: passengers.map((item) => ({
+          name: item.name.trim(),
+          age: Number(item.age),
+          gender: item.gender,
+          type: item.type
+        })),
 
         phoneNumber: passenger.phoneNumber.trim(),
         travelClass: passenger.seatClass,
 
         paymentMethod,
-        paymentAmount: demoFare
+        paymentAmount: totalDemoFare
       };
 
       // Demo payment step
@@ -442,6 +517,8 @@ export default function BookTicket() {
         passengerName: savedBooking.passengerName,
         passengerAge: savedBooking.passengerAge,
         passengerGender: savedBooking.passengerGender,
+        passengerCount: savedBooking.passengerCount || bookingData.passengerCount,
+        passengers: savedBooking.passengers || bookingData.passengers,
 
         phoneNumber: savedBooking.phoneNumber,
         travelClass: savedBooking.travelClass,
@@ -596,64 +673,104 @@ export default function BookTicket() {
               />
             </label>
 
-            {/* Passenger name */}
-            <label>
-              Passenger name
+            {/* Passenger count selector */}
+            <div className="booking-summary">
+              <h3>Select Passengers</h3>
+              <p className="muted small">
+                Select adults and children separately. You can select up to 4 passengers in total.
+              </p>
 
-              <input
-                className="field"
-                type="text"
-                placeholder="Enter passenger full name"
-                required
-                maxLength={100}
-                value={passenger.name}
-                onChange={(e) =>
-                  updatePassenger('name', e.target.value)
-                }
-                disabled={busy}
-              />
-            </label>
+              <div className="passenger-count-row">
+                <div>
+                  <strong>Adults</strong>
+                  <small className="muted">Age 12 years and above</small>
+                </div>
+                <div className="passenger-counter">
+                  <button className="button secondary" type="button"
+                    onClick={() => changePassengerCount('adult', -1)}
+                    disabled={busy || passengerCounts.adults <= 1}
+                    aria-label="Remove adult">−</button>
+                  <strong>{passengerCounts.adults}</strong>
+                  <button className="button secondary" type="button"
+                    onClick={() => changePassengerCount('adult', 1)}
+                    disabled={busy || totalPassengers >= 4}
+                    aria-label="Add adult">+</button>
+                </div>
+              </div>
 
-            {/* Passenger age */}
-            <label>
-              Passenger age
+              <div className="passenger-count-row">
+                <div>
+                  <strong>Children</strong>
+                  <small className="muted">Below 12 years</small>
+                </div>
+                <div className="passenger-counter">
+                  <button className="button secondary" type="button"
+                    onClick={() => changePassengerCount('child', -1)}
+                    disabled={busy || passengerCounts.children <= 0}
+                    aria-label="Remove child">−</button>
+                  <strong>{passengerCounts.children}</strong>
+                  <button className="button secondary" type="button"
+                    onClick={() => changePassengerCount('child', 1)}
+                    disabled={busy || totalPassengers >= 4}
+                    aria-label="Add child">+</button>
+                </div>
+              </div>
 
-              <input
-                className="field"
-                type="number"
-                placeholder="Enter age"
-                min="1"
-                max="120"
-                required
-                value={passenger.age}
-                onChange={(e) =>
-                  updatePassenger('age', e.target.value)
-                }
-                disabled={busy}
-              />
-            </label>
+              <div className="divider"></div>
+              <strong>Total passengers: {totalPassengers}/4</strong>
+              {totalPassengers === 4 ? (
+                <p className="muted small" role="status">
+                  Only 4 passengers can be selected. The maximum passenger limit has been reached.
+                </p>
+              ) : (
+                <p className="muted small">
+                  {4 - totalPassengers} passenger slot(s) available.
+                </p>
+              )}
+            </div>
 
-            {/* Passenger gender */}
-            <label>
-              Gender
+            {/* Dynamic passenger details */}
+            {passengers.map((item, index) => (
+              <div className="booking-summary" key={`${item.type}-${index}`}>
+                <h3>
+                  Passenger {index + 1} — {item.type === 'adult' ? 'Adult' : 'Child'}
+                </h3>
 
-              <select
-                className="field"
-                required
-                value={passenger.gender}
-                onChange={(e) =>
-                  updatePassenger('gender', e.target.value)
-                }
-                disabled={busy}
-              >
-                <option value="">
-                  Select gender
-                </option>
+                <label>
+                  Full name
+                  <input className="field" type="text"
+                    placeholder="Enter passenger full name" required maxLength={100}
+                    value={item.name}
+                    onChange={(e) => updatePassengerDetail(index, 'name', e.target.value)}
+                    disabled={busy}
+                  />
+                </label>
 
-                <option value="Male">Male</option>
-                <option value="Female">Female</option>
-              </select>
-            </label>
+                <label>
+                  Age
+                  <input className="field" type="number"
+                    placeholder={item.type === 'adult' ? '12–120 years' : '1–11 years'}
+                    min={item.type === 'adult' ? '12' : '1'}
+                    max={item.type === 'adult' ? '120' : '11'}
+                    required value={item.age}
+                    onChange={(e) => updatePassengerDetail(index, 'age', e.target.value)}
+                    disabled={busy}
+                  />
+                </label>
+
+                <label>
+                  Gender
+                  <select className="field" required value={item.gender}
+                    onChange={(e) => updatePassengerDetail(index, 'gender', e.target.value)}
+                    disabled={busy}
+                  >
+                    <option value="">Select gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </label>
+              </div>
+            ))}
 
             {/* Mobile number */}
             <label>
@@ -705,10 +822,10 @@ export default function BookTicket() {
             <div className="booking-summary">
               <span>
                 Illustrative demo fare:{' '}
-                <b>₹{demoFare.toLocaleString('en-IN')}</b>
+                <b>₹{demoFarePerPassenger.toLocaleString('en-IN')} per passenger</b>
               </span>
               <small className="muted">
-                This is a sample project fare, not a live railway fare.
+                This is a sample project fare, not a live railway fare. The same demo fare is multiplied by each selected passenger.
               </small>
             </div>
 
@@ -764,23 +881,20 @@ export default function BookTicket() {
 
             {/* Passenger review */}
             <div className="booking-summary">
-              <h3>Passenger Details</h3>
+              <h3>Passenger Details ({totalPassengers})</h3>
 
-              <span>
-                Name: <b>{passenger.name}</b>
-              </span>
+              {passengers.map((item, index) => (
+                <div key={`review-${index}`}>
+                  <strong>
+                    Passenger {index + 1} ({item.type === 'adult' ? 'Adult' : 'Child'})
+                  </strong>
+                  <span>Name: <b>{item.name}</b></span>
+                  <span>Age: <b>{item.age}</b></span>
+                  <span>Gender: <b>{item.gender}</b></span>
+                </div>
+              ))}
 
-              <span>
-                Age: <b>{passenger.age}</b>
-              </span>
-
-              <span>
-                Gender: <b>{passenger.gender}</b>
-              </span>
-
-              <span>
-                Mobile: <b>{passenger.phoneNumber}</b>
-              </span>
+              <span>Contact mobile: <b>{passenger.phoneNumber}</b></span>
             </div>
 
             {/* Fare summary */}
@@ -788,11 +902,11 @@ export default function BookTicket() {
               <h3>Fare Summary</h3>
 
               <span>
-                Passenger count: <b>1</b>
+                Passenger count: <b>{totalPassengers}</b>
               </span>
 
               <span>
-                Demo ticket fare: <b>₹{demoFare}</b>
+                Demo fare per passenger: <b>₹{demoFarePerPassenger.toLocaleString('en-IN')}</b>
               </span>
 
               <span>
@@ -802,7 +916,7 @@ export default function BookTicket() {
               <div className="divider"></div>
 
               <h2>
-                Total: ₹{demoFare.toLocaleString('en-IN')}
+                Total: ₹{totalDemoFare.toLocaleString('en-IN')}
               </h2>
             </div>
 
@@ -861,7 +975,7 @@ export default function BookTicket() {
             >
               {busy
                 ? 'Processing Demo Payment...'
-                : `Pay ₹${demoFare.toLocaleString('en-IN')} & Confirm Demo Booking`}
+                : `Pay ₹${totalDemoFare.toLocaleString('en-IN')} & Confirm Demo Booking`}
             </button>
 
             <button
