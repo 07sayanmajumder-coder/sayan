@@ -2315,3 +2315,391 @@ body.light-theme .sidebar-theme {
     width: 270px;
   }
 }
+
+/* HELP PAGE */
+
+.help-page {
+  min-height: 100vh;
+  padding: 55px 20px 80px;
+}
+
+.help-container {
+  width: 100%;
+  max-width: 1050px;
+  margin: 0 auto;
+}
+
+.help-header {
+  text-align: center;
+  margin-bottom: 35px;
+}
+
+.help-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 75px;
+  height: 75px;
+  border-radius: 22px;
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.13);
+  margin-bottom: 18px;
+}
+
+.help-eyebrow {
+  color: #60a5fa;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  margin-bottom: 10px;
+}
+
+.help-header h1 {
+  font-size: clamp(30px, 5vw, 44px);
+  margin: 0 0 12px;
+}
+
+.help-header > p:last-child {
+  max-width: 620px;
+  margin: 0 auto;
+  color: var(--muted, #94a3b8);
+  line-height: 1.7;
+}
+
+/* SEARCH */
+
+.help-search {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 620px;
+  margin: 0 auto 32px;
+  padding: 0 18px;
+  min-height: 54px;
+  border: 1px solid var(--border, #334155);
+  border-radius: 14px;
+  background: var(--card, #111827);
+  color: #94a3b8;
+}
+
+.help-search input {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+}
+
+.help-search input::placeholder {
+  color: #94a3b8;
+}
+
+/* GRID */
+
+.help-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+/* CARD */
+
+.help-card {
+  overflow: hidden;
+  border: 1px solid var(--border, #334155);
+  border-radius: 18px;
+  background: var(--card, #111827);
+  transition:
+    border-color 0.25s ease,
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.help-card:hover {
+  border-color: #64748b;
+  transform: translateY(-3px);
+}
+
+.help-card.expanded {
+  border-color: #3b82f6;
+  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.16);
+}
+
+.help-card-trigger {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  padding: 23px;
+  border: none;
+  text-align: left;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.help-icon {
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.help-icon.blue {
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.help-icon.green {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+}
+
+.help-icon.orange {
+  color: #fb923c;
+  background: rgba(249, 115, 22, 0.14);
+}
+
+.help-icon.purple {
+  color: #c084fc;
+  background: rgba(168, 85, 247, 0.14);
+}
+
+.help-card-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.help-card-heading h3 {
+  font-size: 18px;
+  margin: 0 0 7px;
+}
+
+.help-card-heading p {
+  color: var(--muted, #94a3b8);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.help-toggle-icon {
+  flex-shrink: 0;
+  color: #94a3b8;
+}
+
+/* EXPANDED GUIDE */
+
+.help-guide-content {
+  padding: 0 23px 23px;
+  animation: helpReveal 0.25s ease;
+}
+
+@keyframes helpReveal {
+  from {
+    opacity: 0;
+    transform: translateY(-7px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.help-guide-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 17px 0;
+  border-top: 1px solid var(--border, #334155);
+}
+
+.help-guide-title h4 {
+  font-size: 15px;
+  margin: 0;
+}
+
+.help-guide-title span {
+  color: #60a5fa;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* TIMELINE */
+
+.help-timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.help-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  position: relative;
+  padding: 12px 0;
+}
+
+.help-step-number {
+  width: 29px;
+  height: 29px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #60a5fa;
+  background: rgba(59, 130, 246, 0.14);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.help-step-text h5 {
+  margin: 2px 0 5px;
+  font-size: 14px;
+}
+
+.help-step-text p {
+  margin: 0;
+  color: var(--muted, #94a3b8);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.help-guide-footer {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 15px;
+  padding: 13px;
+  border-radius: 11px;
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.09);
+  font-size: 12px;
+}
+
+/* CONTACT CARD */
+
+.help-contact-content {
+  padding: 0 23px 23px;
+}
+
+.help-contact-content p {
+  color: var(--muted, #94a3b8);
+  font-size: 13px;
+  line-height: 1.7;
+  margin: 0 0 16px;
+}
+
+.help-contact-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  color: white;
+  background: #2563eb;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.2s ease;
+}
+
+.help-contact-button:hover {
+  background: #1d4ed8;
+}
+
+/* NO RESULTS */
+
+.help-no-results {
+  grid-column: 1 / -1;
+  text-align: center;
+  padding: 35px 20px;
+  border: 1px dashed var(--border, #334155);
+  border-radius: 16px;
+  color: var(--muted, #94a3b8);
+}
+
+.help-no-results h3 {
+  color: inherit;
+}
+
+.help-no-results button {
+  padding: 10px 16px;
+  border: none;
+  border-radius: 9px;
+  color: white;
+  background: #2563eb;
+  cursor: pointer;
+}
+
+/* BOTTOM SUPPORT */
+
+.help-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 30px;
+  padding: 25px;
+  border: 1px solid var(--border, #334155);
+  border-radius: 17px;
+  background: var(--card, #111827);
+}
+
+.help-bottom h3 {
+  margin: 0 0 7px;
+}
+
+.help-bottom p {
+  margin: 0;
+  color: var(--muted, #94a3b8);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.help-bottom a {
+  flex-shrink: 0;
+  color: #60a5fa;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.help-bottom a:hover {
+  text-decoration: underline;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 700px) {
+  .help-page {
+    padding: 35px 14px 55px;
+  }
+
+  .help-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .help-card-trigger {
+    padding: 18px;
+  }
+
+  .help-guide-content,
+  .help-contact-content {
+    padding-left: 18px;
+    padding-right: 18px;
+    padding-bottom: 18px;
+  }
+
+  .help-bottom {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
