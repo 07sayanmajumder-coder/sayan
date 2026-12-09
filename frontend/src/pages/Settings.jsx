@@ -24,7 +24,8 @@ import {
   ArrowUpRight,
   Clock,
   Server,
-  AlertCircle
+  AlertCircle,
+  X
 } from "lucide-react";
 
 const API_URL =
@@ -40,14 +41,12 @@ const DEFAULT_PREFERENCES = {
 export default function Settings() {
   const { user } = useAuth();
 
-  const token = localStorage.getItem("train-auth-token");
-
-  // Theme settings
+  // Theme
   const [theme, setTheme] = useState(
     () => localStorage.getItem("railway-theme") || "dark"
   );
 
-  // Profile settings
+  // Profile
   const [profile, setProfile] = useState({
     name: user?.name || "",
     email: user?.email || "",
@@ -72,39 +71,49 @@ export default function Settings() {
   const [message, setMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
 
-  // Password settings
+  // Password
   const [passwordData, setPasswordData] = useState({
     currentPassword: "",
     newPassword: "",
     confirmPassword: ""
   });
 
-  const [showPasswords, setShowPasswords] = useState(false);
+  // Each password has its own visibility state
+  const [showPasswords, setShowPasswords] = useState({
+    currentPassword: false,
+    newPassword: false,
+    confirmPassword: false
+  });
+
   const [passwordLoading, setPasswordLoading] = useState(false);
 
-  // Wallet settings
+  // Wallet
   const [wallet, setWallet] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [walletLoading, setWalletLoading] = useState(true);
   const [topUpAmount, setTopUpAmount] = useState("");
   const [topUpLoading, setTopUpLoading] = useState(false);
 
-  // Backend status
+  // Backend
   const [backendStatus, setBackendStatus] = useState("checking");
 
-  // Common authenticated headers
-  const getAuthHeaders = () => ({
-    Authorization: `Bearer ${localStorage.getItem("train-auth-token")}`,
-    "Content-Type": "application/json"
-  });
+  // Authentication headers
+  const getAuthHeaders = () => {
+    const currentToken = localStorage.getItem("train-auth-token");
 
-  // Display messages
+    return {
+      Authorization: `Bearer ${currentToken}`,
+      "Content-Type": "application/json"
+    };
+  };
+
+  // Display success/error messages
   const showMessage = (text, isError = false) => {
     setMessage(isError ? "" : text);
     setErrorMessage(isError ? text : "");
   };
 
-  // Apply and synchronize theme
+  // Theme synchronization
   useEffect(() => {
     document.body.classList.remove("dark-theme", "light-theme");
     document.body.classList.add(`${theme}-theme`);
@@ -118,7 +127,7 @@ export default function Settings() {
     );
   }, [theme]);
 
-  // Synchronize profile with logged-in user
+  // Update profile when logged-in user changes
   useEffect(() => {
     setProfile({
       name: user?.name || "",
@@ -127,7 +136,7 @@ export default function Settings() {
     });
   }, [user]);
 
-  // Clear old messages
+  // Automatically clear messages
   useEffect(() => {
     if (!message && !errorMessage) return;
 
@@ -139,7 +148,7 @@ export default function Settings() {
     return () => clearTimeout(timer);
   }, [message, errorMessage]);
 
-  // Profile fields
+  // Profile input changes
   function handleProfileChange(event) {
     const { name, value } = event.target;
 
@@ -169,13 +178,13 @@ export default function Settings() {
         JSON.stringify(updatedUser)
       );
 
-      setMessage("Profile changes saved locally.");
+      showMessage("Profile changes saved locally.");
     } catch {
       showMessage("Unable to save profile changes.", true);
     }
   }
 
-  // Notification preferences
+  // Notification preference changes
   function togglePreference(key) {
     setPreferences((current) => {
       const updated = {
@@ -194,7 +203,7 @@ export default function Settings() {
 
   // Theme selection
   function changeTheme(value) {
-    if (value !== "dark" && value !== "light") return;
+    if (!["dark", "light"].includes(value)) return;
 
     setTheme(value);
 
@@ -203,14 +212,14 @@ export default function Settings() {
     );
   }
 
-  // Load wallet information
+  // Load wallet
   const loadWallet = useCallback(async () => {
     const currentToken = localStorage.getItem("train-auth-token");
 
     if (!currentToken) {
-      setWalletLoading(false);
       setWallet(null);
-      showMessage("Please log in to access your wallet.", true);
+      setTransactions([]);
+      setWalletLoading(false);
       return;
     }
 
@@ -233,20 +242,22 @@ export default function Settings() {
       setWallet(data.wallet);
       setTransactions(data.transactions || []);
     } catch (error) {
-      showMessage(error.message || "Unable to load wallet.", true);
       setWallet(null);
+      setTransactions([]);
+      showMessage(error.message || "Unable to load wallet.", true);
     } finally {
       setWalletLoading(false);
     }
   }, []);
 
-  // Load wallet after authentication
+  // Load wallet after login
   useEffect(() => {
     if (user?.email) {
       loadWallet();
     } else {
-      setWalletLoading(false);
       setWallet(null);
+      setTransactions([]);
+      setWalletLoading(false);
     }
   }, [user?.email, loadWallet]);
 
@@ -261,8 +272,13 @@ export default function Settings() {
       return;
     }
 
-    if (!Number.isSafeInteger(amount * 100)) {
+    if (!Number.isSafeInteger(Math.round(amount * 100))) {
       showMessage("Please enter a valid amount.", true);
+      return;
+    }
+
+    if (!localStorage.getItem("train-auth-token")) {
+      showMessage("Please log in again to add money.", true);
       return;
     }
 
@@ -308,6 +324,14 @@ export default function Settings() {
     }));
   }
 
+  // Toggle individual password visibility
+  function togglePasswordVisibility(field) {
+    setShowPasswords((current) => ({
+      ...current,
+      [field]: !current[field]
+    }));
+  }
+
   // Change password
   async function handleChangePassword(event) {
     event.preventDefault();
@@ -324,12 +348,28 @@ export default function Settings() {
     }
 
     if (newPassword.length < 6) {
-      showMessage("New password must contain at least 6 characters.", true);
+      showMessage(
+        "New password must contain at least 6 characters.",
+        true
+      );
       return;
     }
 
     if (newPassword !== confirmPassword) {
       showMessage("New passwords do not match.", true);
+      return;
+    }
+
+    if (currentPassword === newPassword) {
+      showMessage(
+        "Your new password must be different from your current password.",
+        true
+      );
+      return;
+    }
+
+    if (!localStorage.getItem("train-auth-token")) {
+      showMessage("Please log in again to change your password.", true);
       return;
     }
 
@@ -355,6 +395,12 @@ export default function Settings() {
         currentPassword: "",
         newPassword: "",
         confirmPassword: ""
+      });
+
+      setShowPasswords({
+        currentPassword: false,
+        newPassword: false,
+        confirmPassword: false
       });
 
       showMessage("Your password has been changed successfully.");
@@ -389,10 +435,70 @@ export default function Settings() {
   function formatDate(date) {
     if (!date) return "Date unavailable";
 
-    return new Date(date).toLocaleString("en-IN", {
+    const parsedDate = new Date(date);
+
+    if (Number.isNaN(parsedDate.getTime())) {
+      return "Date unavailable";
+    }
+
+    return parsedDate.toLocaleString("en-IN", {
       dateStyle: "medium",
       timeStyle: "short"
     });
+  }
+
+  // Format wallet amount
+  function formatMoney(amount) {
+    return Number(amount || 0).toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+  }
+
+  // Password field component
+  function PasswordField({
+    label,
+    name,
+    value,
+    placeholder,
+    autoComplete,
+    minLength
+  }) {
+    const isVisible = showPasswords[name];
+
+    return (
+      <label className="settings-password-label">
+        {label}
+
+        <div className="settings-password-field">
+          <input
+            className="field"
+            type={isVisible ? "text" : "password"}
+            name={name}
+            value={value}
+            onChange={handlePasswordChange}
+            autoComplete={autoComplete}
+            minLength={minLength}
+            required
+            placeholder={placeholder}
+          />
+
+          <button
+            type="button"
+            className="password-toggle-btn"
+            onClick={() => togglePasswordVisibility(name)}
+            aria-label={`${isVisible ? "Hide" : "Show"} ${label}`}
+            title={`${isVisible ? "Hide" : "Show"} password`}
+          >
+            {isVisible ? (
+              <EyeOff size={19} />
+            ) : (
+              <Eye size={19} />
+            )}
+          </button>
+        </div>
+      </label>
+    );
   }
 
   return (
@@ -434,14 +540,14 @@ export default function Settings() {
             <span>{message || errorMessage}</span>
 
             <button
+              type="button"
               onClick={() => {
                 setMessage("");
                 setErrorMessage("");
               }}
-              type="button"
               aria-label="Close message"
             >
-              ×
+              <X size={17} />
             </button>
           </div>
         )}
@@ -506,7 +612,10 @@ export default function Settings() {
               </small>
             </label>
 
-            <button className="settings-primary-btn" type="submit">
+            <button
+              className="settings-primary-btn"
+              type="submit"
+            >
               <Save size={17} />
               Save Profile
             </button>
@@ -636,63 +745,35 @@ export default function Settings() {
               </div>
             </div>
 
-            <label>
-              Current Password
+            <PasswordField
+              label="Current Password"
+              name="currentPassword"
+              value={passwordData.currentPassword}
+              placeholder="Enter current password"
+              autoComplete="current-password"
+            />
 
-              <div className="settings-password-field">
-                <input
-                  className="field"
-                  type={showPasswords ? "text" : "password"}
-                  name="currentPassword"
-                  value={passwordData.currentPassword}
-                  onChange={handlePasswordChange}
-                  autoComplete="current-password"
-                  required
-                  placeholder="Enter current password"
-                />
-              </div>
-            </label>
+            <PasswordField
+              label="New Password"
+              name="newPassword"
+              value={passwordData.newPassword}
+              placeholder="Enter new password"
+              autoComplete="new-password"
+              minLength={6}
+            />
 
-            <label>
-              New Password
+            <PasswordField
+              label="Confirm New Password"
+              name="confirmPassword"
+              value={passwordData.confirmPassword}
+              placeholder="Confirm new password"
+              autoComplete="new-password"
+              minLength={6}
+            />
 
-              <input
-                className="field"
-                type={showPasswords ? "text" : "password"}
-                name="newPassword"
-                value={passwordData.newPassword}
-                onChange={handlePasswordChange}
-                autoComplete="new-password"
-                minLength={6}
-                required
-                placeholder="Enter new password"
-              />
-            </label>
-
-            <label>
-              Confirm New Password
-
-              <input
-                className="field"
-                type={showPasswords ? "text" : "password"}
-                name="confirmPassword"
-                value={passwordData.confirmPassword}
-                onChange={handlePasswordChange}
-                autoComplete="new-password"
-                minLength={6}
-                required
-                placeholder="Confirm new password"
-              />
-            </label>
-
-            <button
-              type="button"
-              className="settings-secondary-btn"
-              onClick={() => setShowPasswords((current) => !current)}
-            >
-              {showPasswords ? <EyeOff size={17} /> : <Eye size={17} />}
-              {showPasswords ? "Hide Passwords" : "Show Passwords"}
-            </button>
+            <p className="settings-password-hint">
+              Your new password must contain at least 6 characters.
+            </p>
 
             <button
               className="settings-primary-btn"
@@ -731,14 +812,11 @@ export default function Settings() {
 
                     <h2>
                       {wallet.currency === "INR" ? "₹" : ""}
-                      {Number(wallet.balance).toLocaleString("en-IN", {
-                        minimumFractionDigits: 2,
-                        maximumFractionDigits: 2
-                      })}
+                      {formatMoney(wallet.balance)}
                     </h2>
 
                     <small>
-                      {wallet.status} Wallet · Demo Account
+                      {wallet.status || "Active"} Wallet · Demo Account
                     </small>
                   </div>
 
@@ -824,7 +902,10 @@ export default function Settings() {
                       {transactions.map((transaction) => (
                         <div
                           className="settings-transaction-item"
-                          key={transaction._id || transaction.transactionId}
+                          key={
+                            transaction._id ||
+                            transaction.transactionId
+                          }
                         >
                           <div className="settings-transaction-icon">
                             {transaction.type === "Credit" ? (
@@ -835,14 +916,16 @@ export default function Settings() {
                           </div>
 
                           <div className="settings-transaction-details">
-                            <strong>{transaction.description}</strong>
+                            <strong>
+                              {transaction.description || "Wallet transaction"}
+                            </strong>
 
                             <span>
                               {formatDate(transaction.createdAt)}
                             </span>
 
                             <small>
-                              {transaction.transactionId}
+                              {transaction.transactionId || "Transaction ID unavailable"}
                             </small>
                           </div>
 
@@ -854,7 +937,7 @@ export default function Settings() {
                             }`}
                           >
                             {transaction.type === "Credit" ? "+" : "-"}
-                            ₹{Number(transaction.amount).toFixed(2)}
+                            ₹{formatMoney(transaction.amount)}
                           </div>
                         </div>
                       ))}
