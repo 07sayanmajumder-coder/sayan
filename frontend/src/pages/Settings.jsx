@@ -14,8 +14,6 @@ import {
   Sun,
   CheckCircle,
   Lock,
-  Mail,
-  Phone,
   TrainFront
 } from "lucide-react";
 
@@ -28,16 +26,19 @@ const DEFAULT_PREFERENCES = {
 export default function Settings() {
   const { user } = useAuth();
 
+  // Theme settings
   const [theme, setTheme] = useState(
     () => localStorage.getItem("railway-theme") || "dark"
   );
 
+  // Profile settings
   const [profile, setProfile] = useState({
     name: user?.name || "",
     email: user?.email || "",
     phone: user?.phone || ""
   });
 
+  // Notification preferences
   const [preferences, setPreferences] = useState(() => {
     try {
       return {
@@ -53,12 +54,21 @@ export default function Settings() {
 
   const [message, setMessage] = useState("");
 
+  // Apply and synchronize theme
   useEffect(() => {
     document.body.classList.remove("dark-theme", "light-theme");
     document.body.classList.add(`${theme}-theme`);
+
     localStorage.setItem("railway-theme", theme);
+
+    window.dispatchEvent(
+      new CustomEvent("railway-theme-change", {
+        detail: theme
+      })
+    );
   }, [theme]);
 
+  // Update profile fields
   function handleProfileChange(event) {
     const { name, value } = event.target;
 
@@ -68,28 +78,33 @@ export default function Settings() {
     }));
   }
 
+  // Save profile locally
   function saveProfile(event) {
     event.preventDefault();
 
-    // This updates the local display only.
-    // Backend profile update will be connected separately.
-    const storedUser = JSON.parse(
-      localStorage.getItem("train-demo-user") || "{}"
-    );
+    try {
+      const storedUser = JSON.parse(
+        localStorage.getItem("train-demo-user") || "{}"
+      );
 
-    const updatedUser = {
-      ...storedUser,
-      name: profile.name.trim()
-    };
+      const updatedUser = {
+        ...storedUser,
+        name: profile.name.trim(),
+        phone: profile.phone.trim()
+      };
 
-    localStorage.setItem(
-      "train-demo-user",
-      JSON.stringify(updatedUser)
-    );
+      localStorage.setItem(
+        "train-demo-user",
+        JSON.stringify(updatedUser)
+      );
 
-    setMessage("Profile changes saved locally.");
+      setMessage("Profile changes saved locally.");
+    } catch {
+      setMessage("Unable to save profile changes.");
+    }
   }
 
+  // Toggle notification preferences
   function togglePreference(key) {
     setPreferences((current) => {
       const updated = {
@@ -106,32 +121,50 @@ export default function Settings() {
     });
   }
 
+  // Change application theme
   function changeTheme(value) {
+    if (value !== "dark" && value !== "light") return;
+
     setTheme(value);
-    setMessage(`${value === "dark" ? "Dark" : "Light"} theme selected.`);
+    setMessage(
+      `${value === "dark" ? "Dark" : "Light"} theme selected.`
+    );
   }
 
   return (
     <div className="settings-page">
       <div className="settings-container">
 
+        {/* PAGE HEADER */}
         <div className="settings-header">
           <div className="settings-heading-icon">
             <SettingsIcon size={30} />
           </div>
 
-          <p className="settings-eyebrow">PREFERENCES & ACCOUNT</p>
+          <p className="settings-eyebrow">
+            PREFERENCES & ACCOUNT
+          </p>
+
           <h1>Settings</h1>
+
           <p>
-            Manage your account, appearance, privacy and application preferences.
+            Manage your account, appearance, privacy and application
+            preferences.
           </p>
         </div>
 
+        {/* SUCCESS / ERROR MESSAGE */}
         {message && (
           <div className="settings-message">
             <CheckCircle size={18} />
-            {message}
-            <button onClick={() => setMessage("")} type="button">
+
+            <span>{message}</span>
+
+            <button
+              onClick={() => setMessage("")}
+              type="button"
+              aria-label="Close message"
+            >
               ×
             </button>
           </div>
@@ -141,15 +174,20 @@ export default function Settings() {
         <section className="settings-section">
           <div className="settings-section-heading">
             <UserRound />
+
             <div>
               <h2>Account Settings</h2>
               <p>Manage your personal account information.</p>
             </div>
           </div>
 
-          <form className="settings-card settings-form" onSubmit={saveProfile}>
+          <form
+            className="settings-card settings-form"
+            onSubmit={saveProfile}
+          >
             <label>
               Full Name
+
               <input
                 className="field"
                 type="text"
@@ -158,22 +196,26 @@ export default function Settings() {
                 onChange={handleProfileChange}
                 required
                 maxLength={60}
+                placeholder="Enter your full name"
               />
             </label>
 
             <label>
               Email Address
+
               <input
                 className="field"
                 type="email"
                 value={profile.email}
                 readOnly
               />
+
               <small>Email editing is not enabled yet.</small>
             </label>
 
             <label>
               Phone Number
+
               <input
                 className="field"
                 type="tel"
@@ -182,20 +224,27 @@ export default function Settings() {
                 onChange={handleProfileChange}
                 placeholder="Enter your phone number"
               />
-              <small>Saved locally until a backend profile API is connected.</small>
+
+              <small>
+                Saved locally until a backend profile API is connected.
+              </small>
             </label>
 
-            <button className="settings-primary-btn" type="submit">
+            <button
+              className="settings-primary-btn"
+              type="submit"
+            >
               <Save size={17} />
               Save Profile
             </button>
           </form>
         </section>
 
-        {/* APPEARANCE */}
+        {/* APPEARANCE SETTINGS */}
         <section className="settings-section">
           <div className="settings-section-heading">
             <Palette />
+
             <div>
               <h2>Appearance</h2>
               <p>Choose your preferred application theme.</p>
@@ -204,27 +253,43 @@ export default function Settings() {
 
           <div className="settings-card">
             <div className="settings-theme-options">
+
+              {/* LIGHT MODE */}
               <button
                 type="button"
-                className={`settings-theme-option ${theme === "light" ? "selected" : ""}`}
+                className={`settings-theme-option ${
+                  theme === "light" ? "selected" : ""
+                }`}
                 onClick={() => changeTheme("light")}
+                aria-pressed={theme === "light"}
               >
                 <Sun size={24} />
+
                 <strong>Light Mode</strong>
+
                 <span>Bright appearance</span>
+
                 {theme === "light" && <CheckCircle />}
               </button>
 
+              {/* DARK MODE */}
               <button
                 type="button"
-                className={`settings-theme-option ${theme === "dark" ? "selected" : ""}`}
+                className={`settings-theme-option ${
+                  theme === "dark" ? "selected" : ""
+                }`}
                 onClick={() => changeTheme("dark")}
+                aria-pressed={theme === "dark"}
               >
                 <Moon size={24} />
+
                 <strong>Dark Mode</strong>
+
                 <span>Dark appearance</span>
+
                 {theme === "dark" && <CheckCircle />}
               </button>
+
             </div>
           </div>
         </section>
@@ -233,6 +298,7 @@ export default function Settings() {
         <section className="settings-section">
           <div className="settings-section-heading">
             <Bell />
+
             <div>
               <h2>Notification Preferences</h2>
               <p>Control which updates you want to receive.</p>
@@ -244,20 +310,26 @@ export default function Settings() {
               {
                 key: "bookingUpdates",
                 title: "Booking Updates",
-                description: "Receive booking confirmation and ticket updates."
+                description:
+                  "Receive booking confirmation and ticket updates."
               },
               {
                 key: "trainAlerts",
                 title: "Train Alerts",
-                description: "Receive train status and journey alerts."
+                description:
+                  "Receive train status and journey alerts."
               },
               {
                 key: "emailNotifications",
                 title: "Email Notifications",
-                description: "Receive relevant notifications through email."
+                description:
+                  "Receive relevant notifications through email."
               }
             ].map((item) => (
-              <div className="settings-preference" key={item.key}>
+              <div
+                className="settings-preference"
+                key={item.key}
+              >
                 <div>
                   <h3>{item.title}</h3>
                   <p>{item.description}</p>
@@ -267,7 +339,9 @@ export default function Settings() {
                   type="button"
                   role="switch"
                   aria-checked={preferences[item.key]}
-                  className={`settings-switch ${preferences[item.key] ? "active" : ""}`}
+                  className={`settings-switch ${
+                    preferences[item.key] ? "active" : ""
+                  }`}
                   onClick={() => togglePreference(item.key)}
                   aria-label={`Toggle ${item.title}`}
                 >
@@ -278,10 +352,11 @@ export default function Settings() {
           </div>
         </section>
 
-        {/* PRIVACY */}
+        {/* PRIVACY AND SECURITY */}
         <section className="settings-section">
           <div className="settings-section-heading">
             <ShieldCheck />
+
             <div>
               <h2>Privacy & Security</h2>
               <p>Manage your account security.</p>
@@ -291,6 +366,7 @@ export default function Settings() {
           <div className="settings-card">
             <div className="settings-info-row">
               <Lock />
+
               <div>
                 <h3>Password Security</h3>
                 <p>Keep your account password secure.</p>
@@ -298,16 +374,18 @@ export default function Settings() {
             </div>
 
             <p className="settings-note">
-              Password changes are not connected yet. We'll integrate your
-              existing authentication backend before enabling this feature.
+              Password changes are not connected yet. We will
+              integrate your existing authentication backend before
+              enabling this feature.
             </p>
           </div>
         </section>
 
-        {/* WALLET */}
+        {/* WALLET SETTINGS */}
         <section className="settings-section">
           <div className="settings-section-heading">
             <Wallet />
+
             <div>
               <h2>Wallet Settings</h2>
               <p>View information about your demo payment wallet.</p>
@@ -317,6 +395,7 @@ export default function Settings() {
           <div className="settings-card">
             <div className="settings-info-row">
               <Wallet />
+
               <div>
                 <h3>Demo Wallet</h3>
                 <p>Wallet balance and transaction history.</p>
@@ -324,16 +403,17 @@ export default function Settings() {
             </div>
 
             <p className="settings-note">
-              Wallet information will appear here once we connect your
-              existing wallet data.
+              Wallet information will appear here once we connect
+              your existing wallet data.
             </p>
           </div>
         </section>
 
-        {/* ABOUT */}
+        {/* ABOUT APPLICATION */}
         <section className="settings-section">
           <div className="settings-section-heading">
             <Info />
+
             <div>
               <h2>About Application</h2>
               <p>Information about Where Is My Train.</p>
@@ -357,8 +437,3 @@ export default function Settings() {
     </div>
   );
 }
-window.dispatchEvent(
-  new CustomEvent("railway-theme-change", {
-    detail: theme,
-  })
-);
