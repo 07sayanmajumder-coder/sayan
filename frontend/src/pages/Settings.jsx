@@ -1,6 +1,7 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
+
 import {
   Settings as SettingsIcon,
   UserRound,
@@ -14,8 +15,21 @@ import {
   Sun,
   CheckCircle,
   Lock,
-  TrainFront
+  TrainFront,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  PlusCircle,
+  ArrowDownLeft,
+  ArrowUpRight,
+  Clock,
+  Server,
+  AlertCircle
 } from "lucide-react";
+
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  "https://railway-booking-backend-n1cx.onrender.com/api";
 
 const DEFAULT_PREFERENCES = {
   bookingUpdates: true,
@@ -25,6 +39,8 @@ const DEFAULT_PREFERENCES = {
 
 export default function Settings() {
   const { user } = useAuth();
+
+  const token = localStorage.getItem("train-auth-token");
 
   // Theme settings
   const [theme, setTheme] = useState(
@@ -52,7 +68,41 @@ export default function Settings() {
     }
   });
 
+  // General messages
   const [message, setMessage] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
+
+  // Password settings
+  const [passwordData, setPasswordData] = useState({
+    currentPassword: "",
+    newPassword: "",
+    confirmPassword: ""
+  });
+
+  const [showPasswords, setShowPasswords] = useState(false);
+  const [passwordLoading, setPasswordLoading] = useState(false);
+
+  // Wallet settings
+  const [wallet, setWallet] = useState(null);
+  const [transactions, setTransactions] = useState([]);
+  const [walletLoading, setWalletLoading] = useState(true);
+  const [topUpAmount, setTopUpAmount] = useState("");
+  const [topUpLoading, setTopUpLoading] = useState(false);
+
+  // Backend status
+  const [backendStatus, setBackendStatus] = useState("checking");
+
+  // Common authenticated headers
+  const getAuthHeaders = () => ({
+    Authorization: `Bearer ${localStorage.getItem("train-auth-token")}`,
+    "Content-Type": "application/json"
+  });
+
+  // Display messages
+  const showMessage = (text, isError = false) => {
+    setMessage(isError ? "" : text);
+    setErrorMessage(isError ? text : "");
+  };
 
   // Apply and synchronize theme
   useEffect(() => {
@@ -68,7 +118,28 @@ export default function Settings() {
     );
   }, [theme]);
 
-  // Update profile fields
+  // Synchronize profile with logged-in user
+  useEffect(() => {
+    setProfile({
+      name: user?.name || "",
+      email: user?.email || "",
+      phone: user?.phone || ""
+    });
+  }, [user]);
+
+  // Clear old messages
+  useEffect(() => {
+    if (!message && !errorMessage) return;
+
+    const timer = setTimeout(() => {
+      setMessage("");
+      setErrorMessage("");
+    }, 5000);
+
+    return () => clearTimeout(timer);
+  }, [message, errorMessage]);
+
+  // Profile fields
   function handleProfileChange(event) {
     const { name, value } = event.target;
 
@@ -100,11 +171,11 @@ export default function Settings() {
 
       setMessage("Profile changes saved locally.");
     } catch {
-      setMessage("Unable to save profile changes.");
+      showMessage("Unable to save profile changes.", true);
     }
   }
 
-  // Toggle notification preferences
+  // Notification preferences
   function togglePreference(key) {
     setPreferences((current) => {
       const updated = {
@@ -121,14 +192,207 @@ export default function Settings() {
     });
   }
 
-  // Change application theme
+  // Theme selection
   function changeTheme(value) {
     if (value !== "dark" && value !== "light") return;
 
     setTheme(value);
-    setMessage(
+
+    showMessage(
       `${value === "dark" ? "Dark" : "Light"} theme selected.`
     );
+  }
+
+  // Load wallet information
+  const loadWallet = useCallback(async () => {
+    const currentToken = localStorage.getItem("train-auth-token");
+
+    if (!currentToken) {
+      setWalletLoading(false);
+      setWallet(null);
+      showMessage("Please log in to access your wallet.", true);
+      return;
+    }
+
+    try {
+      setWalletLoading(true);
+
+      const response = await fetch(`${API_URL}/wallet`, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${currentToken}`
+        }
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to load wallet.");
+      }
+
+      setWallet(data.wallet);
+      setTransactions(data.transactions || []);
+    } catch (error) {
+      showMessage(error.message || "Unable to load wallet.", true);
+      setWallet(null);
+    } finally {
+      setWalletLoading(false);
+    }
+  }, []);
+
+  // Load wallet after authentication
+  useEffect(() => {
+    if (user?.email) {
+      loadWallet();
+    } else {
+      setWalletLoading(false);
+      setWallet(null);
+    }
+  }, [user?.email, loadWallet]);
+
+  // Add demo money
+  async function handleAddMoney(event) {
+    event.preventDefault();
+
+    const amount = Number(topUpAmount);
+
+    if (!Number.isFinite(amount) || amount < 10 || amount > 50000) {
+      showMessage("Enter an amount between ₹10 and ₹50,000.", true);
+      return;
+    }
+
+    if (!Number.isSafeInteger(amount * 100)) {
+      showMessage("Please enter a valid amount.", true);
+      return;
+    }
+
+    try {
+      setTopUpLoading(true);
+
+      const response = await fetch(`${API_URL}/wallet/add-money`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          amount,
+          paymentMethod: "UPI"
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Wallet top-up failed.");
+      }
+
+      setTopUpAmount("");
+
+      showMessage(
+        `₹${amount.toFixed(2)} demo money added successfully.`
+      );
+
+      await loadWallet();
+    } catch (error) {
+      showMessage(error.message || "Unable to add money.", true);
+    } finally {
+      setTopUpLoading(false);
+    }
+  }
+
+  // Password input changes
+  function handlePasswordChange(event) {
+    const { name, value } = event.target;
+
+    setPasswordData((current) => ({
+      ...current,
+      [name]: value
+    }));
+  }
+
+  // Change password
+  async function handleChangePassword(event) {
+    event.preventDefault();
+
+    const {
+      currentPassword,
+      newPassword,
+      confirmPassword
+    } = passwordData;
+
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      showMessage("Please complete all password fields.", true);
+      return;
+    }
+
+    if (newPassword.length < 6) {
+      showMessage("New password must contain at least 6 characters.", true);
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      showMessage("New passwords do not match.", true);
+      return;
+    }
+
+    try {
+      setPasswordLoading(true);
+
+      const response = await fetch(
+        `${API_URL}/auth/change-password`,
+        {
+          method: "PUT",
+          headers: getAuthHeaders(),
+          body: JSON.stringify(passwordData)
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        throw new Error(data.message || "Unable to change password.");
+      }
+
+      setPasswordData({
+        currentPassword: "",
+        newPassword: "",
+        confirmPassword: ""
+      });
+
+      showMessage("Your password has been changed successfully.");
+    } catch (error) {
+      showMessage(error.message || "Password change failed.", true);
+    } finally {
+      setPasswordLoading(false);
+    }
+  }
+
+  // Backend health check
+  const checkBackend = useCallback(async () => {
+    try {
+      setBackendStatus("checking");
+
+      const response = await fetch(`${API_URL}/health`);
+      const data = await response.json();
+
+      setBackendStatus(
+        response.ok && data.success ? "online" : "offline"
+      );
+    } catch {
+      setBackendStatus("offline");
+    }
+  }, []);
+
+  useEffect(() => {
+    checkBackend();
+  }, [checkBackend]);
+
+  // Format transaction date
+  function formatDate(date) {
+    if (!date) return "Date unavailable";
+
+    return new Date(date).toLocaleString("en-IN", {
+      dateStyle: "medium",
+      timeStyle: "short"
+    });
   }
 
   return (
@@ -154,14 +418,26 @@ export default function Settings() {
         </div>
 
         {/* SUCCESS / ERROR MESSAGE */}
-        {message && (
-          <div className="settings-message">
-            <CheckCircle size={18} />
+        {(message || errorMessage) && (
+          <div
+            className={`settings-message ${
+              errorMessage ? "settings-error" : ""
+            }`}
+            role="status"
+          >
+            {errorMessage ? (
+              <AlertCircle size={18} />
+            ) : (
+              <CheckCircle size={18} />
+            )}
 
-            <span>{message}</span>
+            <span>{message || errorMessage}</span>
 
             <button
-              onClick={() => setMessage("")}
+              onClick={() => {
+                setMessage("");
+                setErrorMessage("");
+              }}
               type="button"
               aria-label="Close message"
             >
@@ -230,10 +506,7 @@ export default function Settings() {
               </small>
             </label>
 
-            <button
-              className="settings-primary-btn"
-              type="submit"
-            >
+            <button className="settings-primary-btn" type="submit">
               <Save size={17} />
               Save Profile
             </button>
@@ -253,8 +526,6 @@ export default function Settings() {
 
           <div className="settings-card">
             <div className="settings-theme-options">
-
-              {/* LIGHT MODE */}
               <button
                 type="button"
                 className={`settings-theme-option ${
@@ -264,15 +535,11 @@ export default function Settings() {
                 aria-pressed={theme === "light"}
               >
                 <Sun size={24} />
-
                 <strong>Light Mode</strong>
-
                 <span>Bright appearance</span>
-
                 {theme === "light" && <CheckCircle />}
               </button>
 
-              {/* DARK MODE */}
               <button
                 type="button"
                 className={`settings-theme-option ${
@@ -282,14 +549,10 @@ export default function Settings() {
                 aria-pressed={theme === "dark"}
               >
                 <Moon size={24} />
-
                 <strong>Dark Mode</strong>
-
                 <span>Dark appearance</span>
-
                 {theme === "dark" && <CheckCircle />}
               </button>
-
             </div>
           </div>
         </section>
@@ -326,10 +589,7 @@ export default function Settings() {
                   "Receive relevant notifications through email."
               }
             ].map((item) => (
-              <div
-                className="settings-preference"
-                key={item.key}
-              >
+              <div className="settings-preference" key={item.key}>
                 <div>
                   <h3>{item.title}</h3>
                   <p>{item.description}</p>
@@ -363,22 +623,86 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="settings-card">
+          <form
+            className="settings-card settings-form"
+            onSubmit={handleChangePassword}
+          >
             <div className="settings-info-row">
               <Lock />
 
               <div>
-                <h3>Password Security</h3>
-                <p>Keep your account password secure.</p>
+                <h3>Change Password</h3>
+                <p>Update your account password securely.</p>
               </div>
             </div>
 
-            <p className="settings-note">
-              Password changes are not connected yet. We will
-              integrate your existing authentication backend before
-              enabling this feature.
-            </p>
-          </div>
+            <label>
+              Current Password
+
+              <div className="settings-password-field">
+                <input
+                  className="field"
+                  type={showPasswords ? "text" : "password"}
+                  name="currentPassword"
+                  value={passwordData.currentPassword}
+                  onChange={handlePasswordChange}
+                  autoComplete="current-password"
+                  required
+                  placeholder="Enter current password"
+                />
+              </div>
+            </label>
+
+            <label>
+              New Password
+
+              <input
+                className="field"
+                type={showPasswords ? "text" : "password"}
+                name="newPassword"
+                value={passwordData.newPassword}
+                onChange={handlePasswordChange}
+                autoComplete="new-password"
+                minLength={6}
+                required
+                placeholder="Enter new password"
+              />
+            </label>
+
+            <label>
+              Confirm New Password
+
+              <input
+                className="field"
+                type={showPasswords ? "text" : "password"}
+                name="confirmPassword"
+                value={passwordData.confirmPassword}
+                onChange={handlePasswordChange}
+                autoComplete="new-password"
+                minLength={6}
+                required
+                placeholder="Confirm new password"
+              />
+            </label>
+
+            <button
+              type="button"
+              className="settings-secondary-btn"
+              onClick={() => setShowPasswords((current) => !current)}
+            >
+              {showPasswords ? <EyeOff size={17} /> : <Eye size={17} />}
+              {showPasswords ? "Hide Passwords" : "Show Passwords"}
+            </button>
+
+            <button
+              className="settings-primary-btn"
+              type="submit"
+              disabled={passwordLoading}
+            >
+              <Lock size={17} />
+              {passwordLoading ? "Updating..." : "Update Password"}
+            </button>
+          </form>
         </section>
 
         {/* WALLET SETTINGS */}
@@ -388,24 +712,175 @@ export default function Settings() {
 
             <div>
               <h2>Wallet Settings</h2>
-              <p>View information about your demo payment wallet.</p>
+              <p>Manage your demo payment wallet and transactions.</p>
             </div>
           </div>
 
           <div className="settings-card">
-            <div className="settings-info-row">
-              <Wallet />
-
-              <div>
-                <h3>Demo Wallet</h3>
-                <p>Wallet balance and transaction history.</p>
+            {walletLoading ? (
+              <div className="settings-loading">
+                <RefreshCw className="settings-spin" size={22} />
+                <p>Loading wallet information...</p>
               </div>
-            </div>
+            ) : wallet ? (
+              <>
+                {/* WALLET BALANCE */}
+                <div className="settings-wallet-balance">
+                  <div>
+                    <span>Available Wallet Balance</span>
 
-            <p className="settings-note">
-              Wallet information will appear here once we connect
-              your existing wallet data.
-            </p>
+                    <h2>
+                      {wallet.currency === "INR" ? "₹" : ""}
+                      {Number(wallet.balance).toLocaleString("en-IN", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}
+                    </h2>
+
+                    <small>
+                      {wallet.status} Wallet · Demo Account
+                    </small>
+                  </div>
+
+                  <div className="settings-wallet-icon">
+                    <Wallet size={30} />
+                  </div>
+                </div>
+
+                {/* ADD MONEY */}
+                <form
+                  className="settings-topup-form"
+                  onSubmit={handleAddMoney}
+                >
+                  <h3>
+                    <PlusCircle size={19} />
+                    Add Money to Wallet
+                  </h3>
+
+                  <label>
+                    Amount (₹)
+
+                    <input
+                      className="field"
+                      type="number"
+                      min="10"
+                      max="50000"
+                      step="0.01"
+                      value={topUpAmount}
+                      onChange={(event) =>
+                        setTopUpAmount(event.target.value)
+                      }
+                      required
+                      placeholder="Enter amount"
+                    />
+                  </label>
+
+                  <div className="settings-payment-method">
+                    <span>Payment Method</span>
+                    <strong>UPI · Demo Payment</strong>
+                  </div>
+
+                  <button
+                    className="settings-primary-btn"
+                    type="submit"
+                    disabled={topUpLoading}
+                  >
+                    <Wallet size={17} />
+                    {topUpLoading ? "Adding Money..." : "Add Demo Money"}
+                  </button>
+
+                  <p className="settings-note">
+                    Demo only. No actual UPI payment or bank transfer
+                    takes place.
+                  </p>
+                </form>
+
+                {/* TRANSACTION HISTORY */}
+                <div className="settings-transactions">
+                  <div className="settings-transaction-heading">
+                    <div>
+                      <h3>Transaction History</h3>
+                      <p>Your latest wallet transactions.</p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="settings-refresh-btn"
+                      onClick={loadWallet}
+                      disabled={walletLoading}
+                      aria-label="Refresh wallet"
+                    >
+                      <RefreshCw size={17} />
+                    </button>
+                  </div>
+
+                  {transactions.length === 0 ? (
+                    <div className="settings-empty-state">
+                      <Clock size={25} />
+                      <p>No wallet transactions yet.</p>
+                    </div>
+                  ) : (
+                    <div className="settings-transaction-list">
+                      {transactions.map((transaction) => (
+                        <div
+                          className="settings-transaction-item"
+                          key={transaction._id || transaction.transactionId}
+                        >
+                          <div className="settings-transaction-icon">
+                            {transaction.type === "Credit" ? (
+                              <ArrowDownLeft size={20} />
+                            ) : (
+                              <ArrowUpRight size={20} />
+                            )}
+                          </div>
+
+                          <div className="settings-transaction-details">
+                            <strong>{transaction.description}</strong>
+
+                            <span>
+                              {formatDate(transaction.createdAt)}
+                            </span>
+
+                            <small>
+                              {transaction.transactionId}
+                            </small>
+                          </div>
+
+                          <div
+                            className={`settings-transaction-amount ${
+                              transaction.type === "Credit"
+                                ? "credit"
+                                : "debit"
+                            }`}
+                          >
+                            {transaction.type === "Credit" ? "+" : "-"}
+                            ₹{Number(transaction.amount).toFixed(2)}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="settings-empty-state">
+                <AlertCircle size={25} />
+                <h3>Wallet unavailable</h3>
+                <p>
+                  Sign in and check your backend connection to load
+                  your wallet.
+                </p>
+
+                <button
+                  type="button"
+                  className="settings-secondary-btn"
+                  onClick={loadWallet}
+                >
+                  <RefreshCw size={17} />
+                  Retry
+                </button>
+              </div>
+            )}
           </div>
         </section>
 
@@ -420,15 +895,57 @@ export default function Settings() {
             </div>
           </div>
 
-          <div className="settings-card settings-about">
-            <div className="settings-about-icon">
-              <TrainFront size={32} />
+          <div className="settings-card">
+            <div className="settings-about">
+              <div className="settings-about-icon">
+                <TrainFront size={32} />
+              </div>
+
+              <div>
+                <h3>Where Is My Train</h3>
+                <p>MERN Stack Railway Booking Application</p>
+                <span>Version 1.0.0 · Demo Project</span>
+              </div>
             </div>
 
-            <div>
-              <h3>Where Is My Train</h3>
-              <p>MERN Stack Railway Booking Application</p>
-              <span>Version 1.0.0 · Demo Project</span>
+            <div className="settings-backend-status">
+              <div className="settings-info-row">
+                <Server />
+
+                <div>
+                  <h3>Backend Server</h3>
+                  <p>Live API connection status.</p>
+                </div>
+              </div>
+
+              <div className="settings-status-line">
+                <span
+                  className={`settings-status-dot ${
+                    backendStatus === "online"
+                      ? "online"
+                      : backendStatus === "offline"
+                      ? "offline"
+                      : "checking"
+                  }`}
+                />
+
+                <strong>
+                  {backendStatus === "online"
+                    ? "Connected"
+                    : backendStatus === "offline"
+                    ? "Disconnected"
+                    : "Checking connection..."}
+                </strong>
+
+                <button
+                  type="button"
+                  className="settings-refresh-btn"
+                  onClick={checkBackend}
+                  aria-label="Check backend status"
+                >
+                  <RefreshCw size={17} />
+                </button>
+              </div>
             </div>
           </div>
         </section>

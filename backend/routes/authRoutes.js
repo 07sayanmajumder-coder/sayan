@@ -4,7 +4,8 @@ import express from "express";
 import {
   register,
   login,
-  googleLogin
+  googleLogin,
+  changePassword
 } from "../controllers/authController.js";
 
 import authMiddleware from "../middleware/authMiddleware.js";
@@ -15,6 +16,7 @@ router.post("/register", register);
 router.post("/login", login);
 router.post("/google", googleLogin);
 
+// Protected routes
 router.get("/profile", authMiddleware, (req, res) => {
   res.status(200).json({
     success: true,
@@ -25,5 +27,7 @@ router.get("/profile", authMiddleware, (req, res) => {
     }
   });
 });
+
+router.put("/change-password", authMiddleware, changePassword);
 
 export default router;

@@ -4,9 +4,6 @@ import crypto from "crypto";
 import Wallet from "../models/Wallet.js";
 import WalletTransaction from "../models/WalletTransaction.js";
 
-const isValidEmail = (email) =>
-  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-
 const normalizeEmail = (email) =>
   String(email || "").trim().toLowerCase();
 
@@ -33,7 +30,6 @@ const getOrCreateWallet = async (email) => {
       }
     );
   } catch (error) {
-    // Handle simultaneous first-time wallet creation
     if (error.code === 11000) {
       return Wallet.findOne({ userEmail: email });
     }
@@ -42,15 +38,15 @@ const getOrCreateWallet = async (email) => {
   }
 };
 
-// GET WALLET BALANCE AND TRANSACTIONS
+// GET WALLET BALANCE AND RECENT TRANSACTIONS
 export const getWallet = async (req, res, next) => {
   try {
-    const email = normalizeEmail(req.query.email);
+    const email = normalizeEmail(req.user.email);
 
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
+    if (!email) {
+      return res.status(401).json({
         success: false,
-        message: "A valid email address is required."
+        message: "Authenticated user email not found."
       });
     }
 
@@ -88,14 +84,14 @@ export const getWallet = async (req, res, next) => {
 // ADD DEMO MONEY TO WALLET
 export const addDemoMoney = async (req, res, next) => {
   try {
-    const email = normalizeEmail(req.body.email);
+    const email = normalizeEmail(req.user.email);
     const amount = Number(req.body.amount);
     const paymentMethod = req.body.paymentMethod;
 
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
+    if (!email) {
+      return res.status(401).json({
         success: false,
-        message: "Please provide a valid email address."
+        message: "Authenticated user email not found."
       });
     }
 
@@ -129,7 +125,7 @@ export const addDemoMoney = async (req, res, next) => {
 
     const transactionId = generateTransactionId("TOPUP");
 
-    // Atomically increase the balance
+    // Atomically increase wallet balance
     const updatedWallet = await Wallet.findOneAndUpdate(
       {
         _id: wallet._id,
@@ -170,7 +166,7 @@ export const addDemoMoney = async (req, res, next) => {
         status: "Completed"
       });
     } catch (transactionError) {
-      // Roll back the balance if the transaction record fails
+      // Compensating rollback if transaction creation fails
       await Wallet.updateOne(
         {
           _id: updatedWallet._id,
@@ -186,11 +182,9 @@ export const addDemoMoney = async (req, res, next) => {
       throw transactionError;
     }
 
-    console.log("Demo wallet top-up:", transactionId);
-
     return res.status(200).json({
       success: true,
-      message: "Demo money added to your wallet successfully.",
+      message: "Demo money added successfully.",
       transactionId,
       wallet: {
         balance: updatedWallet.balance,
@@ -205,12 +199,12 @@ export const addDemoMoney = async (req, res, next) => {
 // GET WALLET TRANSACTION HISTORY
 export const getWalletTransactions = async (req, res, next) => {
   try {
-    const email = normalizeEmail(req.query.email);
+    const email = normalizeEmail(req.user.email);
 
-    if (!isValidEmail(email)) {
-      return res.status(400).json({
+    if (!email) {
+      return res.status(401).json({
         success: false,
-        message: "A valid email address is required."
+        message: "Authenticated user email not found."
       });
     }
 
