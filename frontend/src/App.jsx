@@ -16,7 +16,7 @@ import BookingConfirmation from "./pages/BookingConfirmation";
 import BookingTicket from "./pages/BookingTicket";
 import MyBookings from "./pages/MyBookings";
 import Notifications from "./pages/Notifications";
-
+import Settings from "./pages/Settings";
 import { useAuth } from "./context/AuthContext";
 import Help from "./pages/Help";
 
@@ -99,6 +99,14 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route
+  path="/settings"
+  element={
+    <ProtectedRoute>
+      <Settings />
+    </ProtectedRoute>
+  }
+/>
 
           {/* Train details */}
           <Route

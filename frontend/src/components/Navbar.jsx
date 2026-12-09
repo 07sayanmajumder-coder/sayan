@@ -1,7 +1,15 @@
 
 import { useEffect, useState } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
-import { Menu, X, Moon, Sun } from "lucide-react";
+
+import {
+  Menu,
+  X,
+  Moon,
+  Sun,
+  Settings as SettingsIcon,
+} from "lucide-react";
+
 import { useAuth } from "../context/AuthContext";
 import NotificationBell from "./NotificationBell";
 
@@ -11,18 +19,33 @@ export default function Navbar() {
 
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
-  // Restore the previously selected theme.
+  // Restore previously selected theme.
   const [theme, setTheme] = useState(
     () => localStorage.getItem("railway-theme") || "dark"
   );
 
-  // Apply the selected theme.
+  // Apply theme and synchronize with Settings.
   useEffect(() => {
     document.body.classList.remove("dark-theme", "light-theme");
     document.body.classList.add(`${theme}-theme`);
 
     localStorage.setItem("railway-theme", theme);
   }, [theme]);
+
+  // Listen for theme changes from Settings.jsx.
+  useEffect(() => {
+    function syncTheme(event) {
+      if (event.detail === "dark" || event.detail === "light") {
+        setTheme(event.detail);
+      }
+    }
+
+    window.addEventListener("railway-theme-change", syncTheme);
+
+    return () => {
+      window.removeEventListener("railway-theme-change", syncTheme);
+    };
+  }, []);
 
   // Close sidebar when Escape is pressed.
   useEffect(() => {
@@ -39,16 +62,19 @@ export default function Navbar() {
     };
   }, []);
 
+  // Toggle light and dark themes.
   function toggleTheme() {
     setTheme((currentTheme) =>
       currentTheme === "dark" ? "light" : "dark"
     );
   }
 
+  // Close sidebar.
   function closeSidebar() {
     setIsSidebarOpen(false);
   }
 
+  // Logout user.
   function handleLogout() {
     closeSidebar();
     logout();
@@ -88,6 +114,7 @@ export default function Navbar() {
         className={`navigation-sidebar ${isSidebarOpen ? "open" : ""}`}
         aria-hidden={!isSidebarOpen}
       >
+        {/* Sidebar header */}
         <div className="sidebar-header">
           <NavLink
             to="/"
@@ -107,7 +134,9 @@ export default function Navbar() {
           </button>
         </div>
 
+        {/* Navigation links */}
         <nav className="sidebar-links">
+
           <NavLink to="/" onClick={closeSidebar}>
             Home
           </NavLink>
@@ -138,15 +167,28 @@ export default function Navbar() {
                 Book Ticket
               </NavLink>
 
+              {/* Notifications */}
               <div className="sidebar-notification">
                 <NotificationBell />
                 <span>Notifications</span>
               </div>
 
+              {/* Settings */}
+              <NavLink
+                to="/settings"
+                onClick={closeSidebar}
+                className="settings-nav-link"
+              >
+                <SettingsIcon size={18} />
+                <span>Settings</span>
+              </NavLink>
+
+              {/* Logged-in user */}
               <div className="sidebar-user">
                 Hi, {user.name}
               </div>
 
+              {/* Logout */}
               <button
                 type="button"
                 className="nav-button"
