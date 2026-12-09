@@ -9,8 +9,9 @@ import {
 
 import { useAuth } from '../context/AuthContext';
 
-// Local testing: http://localhost:5000/api
-const API_URL = 'https://railway-booking-backend-n1cx.onrender.com/api';
+const API_URL =
+  import.meta.env.VITE_API_URL ||
+  'https://railway-booking-backend-n1cx.onrender.com/api';
 
 const STEPS = [
   'Validating Details',
@@ -34,6 +35,10 @@ const getToday = () => {
 
   return localDate.toISOString().slice(0, 10);
 };
+
+function getAuthToken() {
+  return localStorage.getItem('train-auth-token');
+}
 
 function formatTrain(item) {
   return {
@@ -86,6 +91,7 @@ function getWalletBalance(data) {
     data?.walletBalance,
     data?.wallet?.balance,
     data?.data?.balance,
+    data?.data?.walletBalance,
     data?.data?.wallet?.balance
   ];
 
@@ -151,7 +157,7 @@ export default function BookTicket() {
   const [topUpAmount, setTopUpAmount] = useState('500');
   const [topUpBusy, setTopUpBusy] = useState(false);
 
-  // Demo card fields. These are never sent to the backend.
+  // Demo card fields - never sent to backend
   const [cardholderName, setCardholderName] = useState('');
   const [demoCardLastFour, setDemoCardLastFour] = useState('');
 
@@ -173,10 +179,14 @@ export default function BookTicket() {
   const totalDemoFare =
     demoFarePerPassenger * totalPassengers;
 
-  // Fetch wallet balance
+  // Authenticated wallet balance request
   async function fetchWalletBalance() {
-    if (!user?.email) {
+    const token = getAuthToken();
+
+    if (!user?.email || !token) {
       setWalletBalance(null);
+      setWalletError('Please log in again to access your wallet.');
+      setWalletLoading(false);
       return;
     }
 
@@ -184,15 +194,16 @@ export default function BookTicket() {
       setWalletLoading(true);
       setWalletError('');
 
-      const response = await fetch(
-        `${API_URL}/wallet?email=${encodeURIComponent(
-          user.email.trim().toLowerCase()
-        )}`
-      );
+      const response = await fetch(`${API_URL}/wallet`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      });
 
       const result = await response.json().catch(() => ({}));
 
-      if (!response.ok || result.success === false) {
+      if (!response.ok || !result.success) {
         throw new Error(
           result.message || 'Unable to load wallet balance.'
         );
@@ -209,6 +220,7 @@ export default function BookTicket() {
       setWalletBalance(balance);
     } catch (error) {
       console.error('Wallet loading error:', error);
+      setWalletBalance(null);
       setWalletError(error.message);
     } finally {
       setWalletLoading(false);
@@ -216,7 +228,14 @@ export default function BookTicket() {
   }
 
   useEffect(() => {
-    fetchWalletBalance();
+    if (user?.email) {
+      fetchWalletBalance();
+    } else {
+      setWalletBalance(null);
+      setWalletError('');
+      setWalletLoading(false);
+    }
+
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.email]);
 
@@ -425,12 +444,14 @@ export default function BookTicket() {
     setMessage('');
   }
 
-  // Add demo money to wallet through the existing UPI top-up endpoint.
+  // Authenticated demo wallet top-up
   async function handleWalletTopUp() {
     if (topUpBusy || busy) return;
 
-    if (!user?.email) {
-      setWalletMessage('Please log in before adding demo money.');
+    const token = getAuthToken();
+
+    if (!user?.email || !token) {
+      setWalletMessage('Please log in again before adding demo money.');
       return;
     }
 
@@ -457,10 +478,10 @@ export default function BookTicket() {
         {
           method: 'POST',
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`
           },
           body: JSON.stringify({
-            email: user.email.trim().toLowerCase(),
             amount,
             paymentMethod: 'UPI'
           })
@@ -483,6 +504,8 @@ export default function BookTicket() {
         await fetchWalletBalance();
       }
 
+      setWalletError('');
+
       setWalletMessage(
         result.message ||
           'Demo wallet top-up completed successfully.'
@@ -495,7 +518,7 @@ export default function BookTicket() {
     }
   }
 
-  // Validate passenger details and open payment screen.
+  // Validate passenger details and open payment screen
   function startBooking(e) {
     e.preventDefault();
 
@@ -503,8 +526,8 @@ export default function BookTicket() {
 
     setMessage('');
 
-    if (!user?.email) {
-      setMessage('Please log in before booking a train.');
+    if (!user?.email || !getAuthToken()) {
+      setMessage('Please log in again before booking a train.');
       return;
     }
 
@@ -598,16 +621,17 @@ export default function BookTicket() {
     setWalletMessage('');
     setScreen('payment');
 
-    // Refresh the wallet when entering payment.
     fetchWalletBalance();
   }
 
-  // Submit after the user presses the demo payment button.
+  // Submit demo payment and booking
   async function handleDemoPayment() {
     if (busy) return;
 
-    if (!user?.email) {
-      setMessage('Please log in before making a demo booking.');
+    const token = getAuthToken();
+
+    if (!user?.email || !token) {
+      setMessage('Please log in again before making a demo booking.');
       return;
     }
 
@@ -618,7 +642,8 @@ export default function BookTicket() {
 
     if (
       paymentMethod === 'Card' &&
-      (!cardholderName.trim() || !/^\d{4}$/.test(demoCardLastFour))
+      (!cardholderName.trim() ||
+        !/^\d{4}$/.test(demoCardLastFour))
     ) {
       setMessage(
         'Enter a demo cardholder name and a four-digit demo card reference.'
@@ -626,15 +651,19 @@ export default function BookTicket() {
       return;
     }
 
-    if (
-      paymentMethod === 'Wallet' &&
-      walletBalance !== null &&
-      walletBalance < totalDemoFare
-    ) {
-      setMessage(
-        `Insufficient wallet balance. Your balance is ${formatMoney(walletBalance)}. Please add demo money first.`
-      );
-      return;
+    if (paymentMethod === 'Wallet') {
+      if (walletBalance === null || !Number.isFinite(walletBalance)) {
+        setMessage('Please load your wallet balance before continuing.');
+        await fetchWalletBalance();
+        return;
+      }
+
+      if (walletBalance < totalDemoFare) {
+        setMessage(
+          `Insufficient wallet balance. Your balance is ${formatMoney(walletBalance)}. Please add demo money first.`
+        );
+        return;
+      }
     }
 
     try {
@@ -682,14 +711,15 @@ export default function BookTicket() {
 
       await new Promise((resolve) => setTimeout(resolve, 1200));
 
-      // Booking API call
+      // Save booking with authenticated request
       setStep(2);
       setMessage('Saving your booking in MongoDB...');
 
       const response = await fetch(`${API_URL}/bookings`, {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
         },
         body: JSON.stringify(bookingData)
       });
@@ -708,7 +738,6 @@ export default function BookTicket() {
 
       const savedBooking = result.booking;
 
-      // Normalize data for confirmation page.
       const booking = {
         ...savedBooking,
 
@@ -716,41 +745,66 @@ export default function BookTicket() {
         bookingId: savedBooking.bookingId || savedBooking._id,
 
         pnr: savedBooking.pnr,
-        status: savedBooking.status || savedBooking.bookingStatus,
+
+        status:
+          savedBooking.status ||
+          savedBooking.bookingStatus,
+
         bookingStatus:
-          savedBooking.bookingStatus || savedBooking.status,
+          savedBooking.bookingStatus ||
+          savedBooking.status,
 
-        userName: bookingData.userName,
-        userEmail: bookingData.userEmail,
+        userName:
+          savedBooking.userName || bookingData.userName,
 
-        passengerName: savedBooking.passengerName,
-        passengerAge: savedBooking.passengerAge,
-        passengerGender: savedBooking.passengerGender,
+        userEmail:
+          savedBooking.userEmail || bookingData.userEmail,
+
+        passengerName:
+          savedBooking.passengerName || bookingData.passengerName,
+
+        passengerAge:
+          savedBooking.passengerAge ?? bookingData.passengerAge,
+
+        passengerGender:
+          savedBooking.passengerGender || bookingData.passengerGender,
 
         passengerCount:
-          savedBooking.passengerCount ||
-          bookingData.passengerCount,
+          savedBooking.passengerCount || bookingData.passengerCount,
 
         passengers:
-          savedBooking.passengers ||
-          bookingData.passengers,
+          savedBooking.passengers || bookingData.passengers,
 
-        phoneNumber: savedBooking.phoneNumber,
-        travelClass: savedBooking.travelClass,
+        phoneNumber:
+          savedBooking.phoneNumber || bookingData.phoneNumber,
 
-        payment: savedBooking.payment,
+        travelClass:
+          savedBooking.travelClass || bookingData.travelClass,
 
-        // Wallet information for confirmation display.
-        walletBalance: result.walletBalance,
-        walletTransactionId: result.walletTransactionId
+        payment:
+          savedBooking.payment || {
+            method: paymentMethod,
+            amount: totalDemoFare,
+            status: 'Demo Paid'
+          },
+
+        walletBalance:
+          result.walletBalance ??
+          savedBooking.walletBalance,
+
+        walletTransactionId:
+          result.walletTransactionId ||
+          savedBooking.walletTransactionId ||
+          savedBooking.walletTransaction?.transactionId
       };
 
-      // Update displayed wallet balance after successful booking.
-      if (
-        paymentMethod === 'Wallet' &&
-        result.walletBalance !== undefined
-      ) {
-        setWalletBalance(Number(result.walletBalance));
+      // Refresh wallet after successful Wallet booking
+      if (paymentMethod === 'Wallet') {
+        if (result.walletBalance !== undefined) {
+          setWalletBalance(Number(result.walletBalance));
+        } else {
+          await fetchWalletBalance();
+        }
       }
 
       localStorage.setItem(
@@ -897,7 +951,6 @@ export default function BookTicket() {
               />
             </label>
 
-            {/* Passenger count */}
             <div className="booking-summary">
               <h3>Select Passengers</h3>
 
@@ -919,7 +972,6 @@ export default function BookTicket() {
                     type="button"
                     onClick={() => changePassengerCount('adult', -1)}
                     disabled={busy || passengerCounts.adults <= 1}
-                    aria-label="Remove adult"
                   >
                     −
                   </button>
@@ -931,7 +983,6 @@ export default function BookTicket() {
                     type="button"
                     onClick={() => changePassengerCount('adult', 1)}
                     disabled={busy || totalPassengers >= 4}
-                    aria-label="Add adult"
                   >
                     +
                   </button>
@@ -952,7 +1003,6 @@ export default function BookTicket() {
                     type="button"
                     onClick={() => changePassengerCount('child', -1)}
                     disabled={busy || passengerCounts.children <= 0}
-                    aria-label="Remove child"
                   >
                     −
                   </button>
@@ -964,7 +1014,6 @@ export default function BookTicket() {
                     type="button"
                     onClick={() => changePassengerCount('child', 1)}
                     disabled={busy || totalPassengers >= 4}
-                    aria-label="Add child"
                   >
                     +
                   </button>
@@ -974,19 +1023,8 @@ export default function BookTicket() {
               <div className="divider"></div>
 
               <strong>Total passengers: {totalPassengers}/4</strong>
-
-              {totalPassengers === 4 ? (
-                <p className="muted small">
-                  Maximum passenger limit reached.
-                </p>
-              ) : (
-                <p className="muted small">
-                  {4 - totalPassengers} passenger slot(s) available.
-                </p>
-              )}
             </div>
 
-            {/* Passenger details */}
             {passengers.map((item, index) => (
               <div
                 className="booking-summary"
@@ -1055,7 +1093,6 @@ export default function BookTicket() {
               </div>
             ))}
 
-            {/* Mobile number */}
             <label>
               Mobile number
 
@@ -1077,13 +1114,8 @@ export default function BookTicket() {
                 }
                 disabled={busy}
               />
-
-              <small className="muted">
-                Enter a valid 10-digit Indian mobile number.
-              </small>
             </label>
 
-            {/* Seat class */}
             <label>
               Seat class
 
@@ -1104,15 +1136,14 @@ export default function BookTicket() {
 
             <div className="booking-summary">
               <span>
-                Illustrative demo fare:{' '}
-                <b>
-                  ₹{demoFarePerPassenger.toLocaleString('en-IN')} per passenger
-                </b>
+                Demo fare per passenger:{' '}
+                <b>{formatMoney(demoFarePerPassenger)}</b>
               </span>
 
-              <small className="muted">
-                This is a sample project fare, not a live railway fare.
-              </small>
+              <span>
+                Total demo fare:{' '}
+                <b>{formatMoney(totalDemoFare)}</b>
+              </span>
             </div>
 
             <button
@@ -1122,6 +1153,7 @@ export default function BookTicket() {
                 !train ||
                 busy ||
                 !user?.email ||
+                !getAuthToken() ||
                 loadingRoute
               }
             >
@@ -1140,7 +1172,6 @@ export default function BookTicket() {
               Check your journey details before continuing.
             </p>
 
-            {/* Journey review */}
             <div className="booking-summary">
               <h3>Journey Summary</h3>
 
@@ -1148,31 +1179,19 @@ export default function BookTicket() {
                 Train: <b>{train?.number} — {train?.name}</b>
               </span>
 
-              <span>
-                From: <b>{route.from}</b>
-              </span>
-
-              <span>
-                To: <b>{route.to}</b>
-              </span>
-
-              <span>
-                Journey date: <b>{journeyDate}</b>
-              </span>
-
-              <span>
-                Class: <b>{passenger.seatClass}</b>
-              </span>
+              <span>From: <b>{route.from}</b></span>
+              <span>To: <b>{route.to}</b></span>
+              <span>Journey date: <b>{journeyDate}</b></span>
+              <span>Class: <b>{passenger.seatClass}</b></span>
             </div>
 
-            {/* Passenger review */}
             <div className="booking-summary">
               <h3>Passenger Details ({totalPassengers})</h3>
 
               {passengers.map((item, index) => (
                 <div key={`review-${index}`}>
                   <strong>
-                    Passenger {index + 1} ({item.type === 'adult' ? 'Adult' : 'Child'})
+                    Passenger {index + 1} ({item.type})
                   </strong>
 
                   <span>Name: <b>{item.name}</b></span>
@@ -1186,7 +1205,6 @@ export default function BookTicket() {
               </span>
             </div>
 
-            {/* Fare summary */}
             <div className="booking-summary">
               <h3>Fare Summary</h3>
 
@@ -1196,23 +1214,16 @@ export default function BookTicket() {
 
               <span>
                 Demo fare per passenger:{' '}
-                <b>
-                  ₹{demoFarePerPassenger.toLocaleString('en-IN')}
-                </b>
+                <b>{formatMoney(demoFarePerPassenger)}</b>
               </span>
 
-              <span>
-                Demo service charge: <b>₹0</b>
-              </span>
+              <span>Demo service charge: <b>₹0</b></span>
 
               <div className="divider"></div>
 
-              <h2>
-                Total: ₹{totalDemoFare.toLocaleString('en-IN')}
-              </h2>
+              <h2>Total: {formatMoney(totalDemoFare)}</h2>
             </div>
 
-            {/* Payment method */}
             <div className="stack-form">
               <h3>Select Demo Payment Method</h3>
 
@@ -1235,7 +1246,6 @@ export default function BookTicket() {
                 </select>
               </label>
 
-              {/* UPI payment section */}
               {paymentMethod === 'UPI' && (
                 <div className="booking-summary">
                   <h3>UPI Demo Payment</h3>
@@ -1258,8 +1268,7 @@ export default function BookTicket() {
                       backgroundSize: '18px 18px',
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      position: 'relative'
+                      justifyContent: 'center'
                     }}
                     aria-label="Illustrative demo QR placeholder, not scannable"
                   >
@@ -1280,8 +1289,8 @@ export default function BookTicket() {
                   </div>
 
                   <p className="muted small">
-                    Illustrative QR placeholder only. It cannot be
-                    scanned and does not initiate a payment.
+                    This QR-style placeholder cannot be scanned
+                    and does not initiate a payment.
                   </p>
 
                   <strong>
@@ -1290,14 +1299,13 @@ export default function BookTicket() {
                 </div>
               )}
 
-              {/* Card payment section */}
               {paymentMethod === 'Card' && (
                 <div className="booking-summary">
                   <h3>Demo Card Details</h3>
 
                   <p className="muted">
-                    Use fictional details only. This form does not
-                    connect to a bank or payment gateway.
+                    Use fictional details only. No bank or payment
+                    gateway is connected.
                   </p>
 
                   <label>
@@ -1337,7 +1345,7 @@ export default function BookTicket() {
 
                   <p className="muted small">
                     Do not enter a real card number, expiry date, or CVV.
-                    These demo fields are not sent to the backend.
+                    These fictional demo fields are not sent to the backend.
                   </p>
 
                   <strong>
@@ -1346,7 +1354,6 @@ export default function BookTicket() {
                 </div>
               )}
 
-              {/* Wallet payment section */}
               {paymentMethod === 'Wallet' && (
                 <div className="booking-summary">
                   <h3>My Demo Wallet</h3>
@@ -1401,15 +1408,12 @@ export default function BookTicket() {
                   {walletBalance !== null &&
                     walletBalance < totalDemoFare && (
                       <p style={{ color: '#d97706' }}>
-                        Your wallet balance is insufficient.
-                        Please add demo money below.
+                        Insufficient wallet balance. Add demo money below.
                       </p>
                     )}
 
                   {walletError && (
-                    <p role="alert">
-                      {walletError}
-                    </p>
+                    <p role="alert">{walletError}</p>
                   )}
 
                   <div className="divider"></div>
@@ -1418,7 +1422,7 @@ export default function BookTicket() {
 
                   <p className="muted small">
                     Add between ₹10 and ₹50,000 to your demo wallet.
-                    This top-up is simulated and does not transfer real money.
+                    No real money will be transferred.
                   </p>
 
                   <div
@@ -1433,12 +1437,10 @@ export default function BookTicket() {
                     <strong>UPI TOP-UP DEMO</strong>
 
                     <p className="muted small">
-                      Demo UPI QR placeholder — not scannable.
+                      Demo QR placeholder — not scannable.
                     </p>
 
-                    <span style={{ fontSize: '30px' }}>
-                      ▦
-                    </span>
+                    <span style={{ fontSize: '30px' }}>▦</span>
                   </div>
 
                   <label>
@@ -1460,7 +1462,7 @@ export default function BookTicket() {
                     className="button secondary full-width"
                     type="button"
                     onClick={handleWalletTopUp}
-                    disabled={topUpBusy || busy}
+                    disabled={topUpBusy || busy || walletLoading}
                   >
                     {topUpBusy
                       ? 'Adding Demo Money...'
@@ -1468,17 +1470,14 @@ export default function BookTicket() {
                   </button>
 
                   {walletMessage && (
-                    <p
-                      className="workflow-message"
-                      role="status"
-                    >
+                    <p className="workflow-message" role="status">
                       {walletMessage}
                     </p>
                   )}
 
                   <p className="muted small">
-                    The wallet balance is checked again by the backend
-                    when you confirm your booking.
+                    The backend must check your wallet balance again
+                    before confirming a booking.
                   </p>
                 </div>
               )}
@@ -1522,7 +1521,6 @@ export default function BookTicket() {
           </div>
         )}
 
-        {/* Booking workflow */}
         {step >= 0 && (
           <div className="workflow content-card">
             <h2>Booking Workflow</h2>
