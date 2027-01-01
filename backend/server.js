@@ -14,16 +14,34 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import walletRoutes from "./routes/walletRoutes.js";
 
 const app = express();
-
 const PORT = process.env.PORT || 5000;
 
-// Middleware
-app.use(
-  cors({
-    origin: process.env.FRONTEND_URL || "http://localhost:5173"
-  })
-);
+// Allowed frontend origins
+const allowedOrigins = [
+  "https://where-is-my-train.netlify.app",
+  "http://localhost:5173",
+  ...(process.env.FRONTEND_URL || "")
+    .split(",")
+    .map((url) => url.trim().replace(/\/$/, ""))
+    .filter(Boolean)
+];
 
+// CORS configuration
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.log("Blocked CORS origin:", origin);
+    return callback(new Error("Not allowed by CORS"));
+  },
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"]
+};
+
+// Middleware - CORS must come before API routes
+app.use(cors(corsOptions));
 app.use(express.json());
 
 // Health check
@@ -34,13 +52,11 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// Existing APIs
+// API routes
 app.use("/api/trains", trainRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/notifications", notificationRoutes);
-
-// NEW: Wallet APIs
 app.use("/api/wallet", walletRoutes);
 
 // Not found
@@ -71,9 +87,10 @@ const startServer = async () => {
     app.listen(PORT, () => {
       console.log("----------------------------------");
       console.log("Where Is My Train Backend");
-      console.log(`Server running: http://localhost:${PORT}`);
+      console.log(`Server running on port ${PORT}`);
       console.log("----------------------------------");
       console.log("Wallet API: /api/wallet");
+      console.log("Allowed origins:", allowedOrigins);
     });
   } catch (error) {
     console.error("Server startup failed:", error.message);
